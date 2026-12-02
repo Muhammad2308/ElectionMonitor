@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Mail, Lock, Eye, EyeOff, Loader2, AlertCircle, ShieldCheck } from 'lucide-react';
+import axios from 'axios';
 import { useAuthStore } from '../../store/useAuthStore';
 import { getDeviceId } from '../../utils/deviceIdentity';
 import { homeRouteForRole } from '../../utils/roles';
-import { signInWithGoogle, isGoogleSignInConfigured } from '../../utils/googleAuth';
+import { isGoogleSignInConfigured, mountGoogleSignInButton } from '../../utils/googleAuth';
 import api from '../../api';
 
 interface LoginResponse {
@@ -60,8 +61,11 @@ export const Login: React.FC = () => {
     const [showPassword, setShowPassword] = useState(false);
     const [loading, setLoading] = useState(false);
     const [googleLoading, setGoogleLoading] = useState(false);
+    const [googleButtonReady, setGoogleButtonReady] = useState(false);
+    const [googleButtonError, setGoogleButtonError] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [mounted, setMounted] = useState(false);
+    const googleButtonRef = useRef<HTMLDivElement>(null);
     const setAuth = useAuthStore((state) => state.setAuth);
     const navigate = useNavigate();
 
@@ -70,11 +74,11 @@ export const Login: React.FC = () => {
         return () => clearTimeout(t);
     }, []);
 
-    const completeLogin = (response: LoginResponse) => {
+    const completeLogin = useCallback((response: LoginResponse) => {
         const primaryRole = response.user.role || response.user.role_type;
         setAuth({ ...response.user, role: primaryRole }, response.token);
         navigate(homeRouteForRole(primaryRole));
-    };
+    }, [navigate, setAuth]);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -87,30 +91,69 @@ export const Login: React.FC = () => {
                 device_name: navigator.userAgent,
             });
             completeLogin(response);
-        } catch (err: any) {
-            setError(err.response?.data?.message || 'Login failed. Please check your credentials.');
+        } catch (err: unknown) {
+            const message = axios.isAxiosError(err) ? err.response?.data?.message : undefined;
+            setError(typeof message === 'string' ? message : 'Login failed. Please check your credentials.');
         } finally {
             setLoading(false);
         }
     };
 
-    const handleGoogleSignIn = async () => {
-        setError(null);
+    const handleGoogleCredential = useCallback(async (credential: string) => {
         setGoogleLoading(true);
+        setError(null);
         try {
-            const credential = await signInWithGoogle();
             const response = await api.post<LoginResponse>('/auth/google', {
                 credential,
                 device_id: getDeviceId(),
                 device_name: navigator.userAgent,
             });
             completeLogin(response);
-        } catch (err: any) {
-            setError(err.response?.data?.message || err.message || 'Google sign-in failed. Please try again.');
+        } catch (err: unknown) {
+            const message = axios.isAxiosError(err) ? err.response?.data?.message : undefined;
+            setError(typeof message === 'string'
+                ? message
+                : err instanceof Error
+                    ? err.message
+                    : 'Google sign-in failed. Please try again.');
         } finally {
             setGoogleLoading(false);
         }
-    };
+    }, [completeLogin]);
+
+    useEffect(() => {
+        const container = googleButtonRef.current;
+        if (!container || !isGoogleSignInConfigured()) return;
+
+        let isMounted = true;
+        const abortController = new AbortController();
+        void mountGoogleSignInButton(
+            container,
+            (credential) => {
+                if (isMounted) void handleGoogleCredential(credential);
+            },
+            (buttonError) => {
+                if (isMounted) setError(buttonError.message);
+            },
+            abortController.signal
+        ).then(() => {
+            if (isMounted) setGoogleButtonReady(true);
+        }).catch((buttonError: unknown) => {
+            if (isMounted) {
+                setGoogleButtonReady(true);
+                setGoogleButtonError(true);
+                setError(buttonError instanceof Error
+                    ? buttonError.message
+                    : 'Google sign-in could not be initialized. Please try again.');
+            }
+        });
+
+        return () => {
+            isMounted = false;
+            abortController.abort();
+            container.replaceChildren();
+        };
+    }, [handleGoogleCredential]);
 
     const labelStyle: React.CSSProperties = {
         display: 'block', fontSize: '11px', fontWeight: 600,
@@ -369,26 +412,67 @@ export const Login: React.FC = () => {
                         </div>
 
                         {/* Google */}
-                        <button
-                            type="button" onClick={handleGoogleSignIn}
-                            disabled={googleLoading}
-                            title={isGoogleSignInConfigured() ? undefined : 'Google sign-in is not configured for this deployment yet'}
-                            className="eip-google"
-                            style={{
-                                display:'flex', alignItems:'center', justifyContent:'center', gap:'10px',
-                                width:'100%', padding:'12px',
-                                borderRadius:'12px',
-                                border:'1px solid rgba(255,255,255,0.09)',
-                                background:'rgba(255,255,255,0.03)',
-                                color:'#94a3b8', fontSize:'14px', fontWeight:600,
-                                fontFamily:'Inter,sans-serif',
-                                cursor: googleLoading ? 'not-allowed' : 'pointer',
-                                opacity: googleLoading ? 0.65 : 1,
-                            }}
-                        >
-                            {googleLoading ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <GoogleIcon />}
-                            Continue with Google
-                        </button>
+                        {isGoogleSignInConfigured() && !googleButtonError ? (
+                            <>
+                                <div
+                                    ref={googleButtonRef}
+                                    className="eip-google"
+                                    aria-busy={googleLoading}
+                                    style={{
+                                        display: googleButtonReady ? 'flex' : 'none',
+                                        justifyContent: 'center',
+                                        opacity: googleLoading ? 0.65 : 1,
+                                        pointerEvents: googleLoading ? 'none' : 'auto',
+                                    }}
+                                />
+                                {!googleButtonReady && (
+                                    <div
+                                        role="status"
+                                        className="eip-google"
+                                        style={{
+                                            display:'flex', alignItems:'center', justifyContent:'center', gap:'10px',
+                                            width:'100%', padding:'12px',
+                                            borderRadius:'12px',
+                                            border:'1px solid rgba(255,255,255,0.09)',
+                                            background:'rgba(255,255,255,0.03)',
+                                            color:'#94a3b8', fontSize:'14px', fontWeight:600,
+                                            fontFamily:'Inter,sans-serif',
+                                        }}
+                                    >
+                                        <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+                                        Loading Google sign-in...
+                                    </div>
+                                )}
+                                {googleLoading && (
+                                    <p role="status" style={{ marginTop: '8px', textAlign: 'center', fontSize: '12px', color: '#94a3b8' }}>
+                                        Completing Google sign-in...
+                                    </p>
+                                )}
+                            </>
+                        ) : (
+                            <button
+                                type="button"
+                                disabled
+                                title={googleButtonError
+                                    ? 'Google sign-in could not be loaded. Refresh the page and try again.'
+                                    : 'Google sign-in is not configured for this deployment yet'}
+                                className="eip-google"
+                                style={{
+                                    display:'flex', alignItems:'center', justifyContent:'center', gap:'10px',
+                                    width:'100%', padding:'12px',
+                                    borderRadius:'12px',
+                                    border:'1px solid rgba(255,255,255,0.09)',
+                                    background:'rgba(255,255,255,0.03)',
+                                    color:'#94a3b8', fontSize:'14px', fontWeight:600,
+                                    fontFamily:'Inter,sans-serif',
+                                    cursor:'not-allowed',
+                                    opacity:0.65,
+                                }}
+                            >
+                                <GoogleIcon />
+                                Continue with Google
+                            </button>
+                        )}
                     </div>
 
                     {/* Footer */}
