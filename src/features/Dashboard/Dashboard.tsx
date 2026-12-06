@@ -3,21 +3,25 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
-  ArrowRight,
   CheckCircle2,
-  ClipboardList,
+  ChevronRight,
+  Clock,
+  Crosshair,
   LocateFixed,
   MapPin,
+  MessageSquare,
+  Radio,
   RefreshCw,
+  ShieldCheck,
   Upload,
-  UserPlus,
 } from 'lucide-react';
 import { db } from '../../storage/db';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useSyncStore } from '../../store/useSyncStore';
 import { useMyAssignment } from '../Assignments/useMyAssignment';
-import { ObserverHeader } from '../../components/Observer/ObserverHeader';
+import { ObserverLayout } from '../../components/Observer/ObserverLayout';
 import { observerAPI } from '../Observer/api';
+import { pollingUnitSubmissionsAPI } from '../PollingUnits/api';
 import { NextElectionCard, UpcomingElections } from '../Observer/UpcomingElections';
 import { InboxPanel } from '../Observer/InboxPanel';
 
@@ -27,31 +31,34 @@ interface ActionProps {
   hint: string;
   onClick: () => void;
   disabled?: boolean;
-  tone: string;
+  accent: string;
   badge?: number;
 }
 
-const QuickAction: React.FC<ActionProps> = ({ icon, title, hint, onClick, disabled, tone, badge }) => (
+const QuickActionCard: React.FC<ActionProps> = ({ icon, title, hint, onClick, disabled, accent, badge }) => (
   <button
+    type="button"
     onClick={onClick}
     disabled={disabled}
-    className={`relative flex min-h-[112px] flex-col items-start justify-between gap-3 rounded-2xl p-4 text-left text-white shadow-md transition active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400 disabled:shadow-none ${tone}`}
+    className="group relative flex items-center gap-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-4 text-left transition-all hover:border-slate-600 hover:bg-slate-800/70 disabled:cursor-not-allowed disabled:opacity-45"
   >
-    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15">{icon}</span>
-    <span>
-      <span className="block text-sm font-bold leading-tight">{title}</span>
-      <span className="mt-1 block text-[11px] leading-snug text-white/80">{hint}</span>
-    </span>
+    <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border ${accent}`}>
+      {icon}
+    </div>
+    <div className="min-w-0 flex-1">
+      <p className="text-sm font-bold text-white truncate">{title}</p>
+      <p className="text-xs text-slate-400 truncate mt-0.5">{hint}</p>
+    </div>
     {badge !== undefined && badge > 0 && (
-      <span className="absolute right-3 top-3 rounded-full bg-white px-2 py-0.5 text-[11px] font-black text-blue-700">{badge}</span>
+      <span className="rounded-full bg-blue-600 px-2 py-0.5 text-xs font-bold text-white">{badge}</span>
     )}
+    <ChevronRight size={16} className="text-slate-500 group-hover:text-white shrink-0 transition-colors" aria-hidden="true" />
   </button>
 );
 
 export const Dashboard: React.FC = () => {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
-  const logout = useAuthStore((s) => s.logout);
   const { isOnline, pendingCount, failedCount, lastSyncTime, isSyncing } = useSyncStore();
   const { assignment, isLoading, isOfflineCopy, refresh } = useMyAssignment();
   const [stats, setStats] = useState({ filed: 0, synced: 0 });
@@ -71,165 +78,349 @@ export const Dashboard: React.FC = () => {
     queryFn: () => observerAPI.upcomingElections(),
     staleTime: 5 * 60_000,
   });
+
   const inbox = useQuery({
     queryKey: ['observer', 'inbox'],
     queryFn: () => observerAPI.inbox(),
     refetchInterval: 60_000,
   });
 
+  const mySubmissions = useQuery({
+    queryKey: ['polling-units', 'mine'],
+    queryFn: () => pollingUnitSubmissionsAPI.mine(),
+    staleTime: 30_000,
+  });
+
   const pollingUnit = assignment?.polling_unit;
   const hasCoordinate = pollingUnit?.latitude != null && pollingUnit?.longitude != null;
+  const latestSubmission = mySubmissions.data?.data?.find((s) => s.polling_unit_id === pollingUnit?.id)
+    ?? mySubmissions.data?.data?.[0];
+  const hasPendingSubmission = latestSubmission?.status === 'pending';
   const nextElection = elections.data?.data?.[0];
   const firstName = user?.name?.split(' ')[0] ?? 'Observer';
-  const signOut = () => { logout(); navigate('/login'); };
 
   const scrollToInbox = () => document.getElementById('inbox')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
-  return (
-    <div className="min-h-screen bg-slate-900 pb-24 text-slate-100">
-      <ObserverHeader subtitle="FIELD OPERATIONS" isOnline={isOnline} onSignOut={signOut} userInitial={user?.name} />
+  const missionSteps = [
+    {
+      step: '1',
+      title: 'Polling Unit Assigned',
+      state: pollingUnit ? 'done' : 'pending',
+      detail: pollingUnit ? pollingUnit.pu_code : 'Waiting for admin',
+      action: () => navigate('/assignment'),
+    },
+    {
+      step: '2',
+      title: 'Pin Location & Photo',
+      state: hasCoordinate ? 'done' : hasPendingSubmission ? 'review' : pollingUnit ? 'active' : 'locked',
+      detail: hasCoordinate ? 'Approved by admin' : hasPendingSubmission ? 'Pending admin review' : 'Capture GPS + photo',
+      action: () => navigate(pollingUnit ? `/register-polling-unit?pu=${pollingUnit.id}` : '/register-polling-unit'),
+    },
+    {
+      step: '3',
+      title: 'On-Site Check-In',
+      state: hasCoordinate ? 'active' : 'locked',
+      detail: hasCoordinate ? '500m geofence ready' : 'Unlocks after approval',
+      action: () => navigate('/checkin'),
+    },
+    {
+      step: '4',
+      title: 'Live Monitoring',
+      state: pollingUnit ? 'active' : 'locked',
+      detail: 'Report incidents & GPS',
+      action: () => navigate('/election-monitoring'),
+    },
+  ];
 
-      <main className="mx-auto flex w-full max-w-3xl flex-col gap-7 px-4 pb-10 pt-6 sm:px-6">
-        <section className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-sky-300">Observer console</p>
-            <h1 className="mt-1 truncate text-2xl font-black tracking-tight sm:text-3xl">Good day, {firstName}</h1>
-            <p className="mt-1 text-sm text-slate-400">Your reports and check-ins sync when you're back online.</p>
+  return (
+    <ObserverLayout
+      title={`Good day, ${firstName}`}
+      subtitle="OBSERVER CONSOLE · OVERVIEW"
+      onRefresh={() => void refresh()}
+      isRefreshing={isLoading}
+    >
+      <div className="space-y-6">
+        {/* ── Greeting & Sync Status Banner ───────────────────────────── */}
+        <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-widest text-sky-400">Field Mission Control</p>
+            <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white mt-1">
+              Election Day Readiness
+            </h2>
+            <p className="text-sm text-slate-400 mt-1 max-w-2xl">
+              Follow your 4-step field checklist below. All location fixes and incident reports save securely offline if your network drops.
+            </p>
           </div>
-          <button
-            onClick={() => void refresh()}
-            disabled={isLoading}
-            aria-label="Refresh assignment"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800/60 text-slate-200 hover:bg-slate-800"
-          >
-            <RefreshCw size={18} className={isLoading ? 'animate-spin' : ''} aria-hidden="true" />
-          </button>
+          <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs font-medium text-slate-300 shrink-0">
+            <RefreshCw size={13} className="text-sky-400" aria-hidden="true" />
+            {lastSyncTime
+              ? `Synced ${new Date(lastSyncTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+              : 'Waiting for first sync'}
+          </span>
         </section>
 
-        {nextElection ? (
-          <NextElectionCard election={nextElection} />
-        ) : (
-          !elections.isLoading && (
-            <p className="rounded-2xl border border-slate-700/50 bg-slate-800/40 p-4 text-sm text-slate-400">
-              No upcoming election is scheduled yet.
-            </p>
-          )
-        )}
-
-        <section aria-labelledby="assignment-heading" className="rounded-2xl border border-slate-700/50 bg-slate-800/50 p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 id="assignment-heading" className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-slate-400">
-              <MapPin size={16} aria-hidden="true" /> Your polling unit
-            </h2>
-            {isOfflineCopy && <span className="rounded-full bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-300">Offline copy</span>}
-          </div>
-
-          {isLoading ? (
-            <div className="mt-4 h-24 animate-pulse rounded-xl bg-slate-700/40" />
-          ) : pollingUnit ? (
-            <div className="mt-4 flex flex-col gap-4">
-              <div>
-                <p className="text-xl font-bold leading-snug">{pollingUnit.name}</p>
-                <p className="mt-1 font-mono text-xs text-slate-400">{pollingUnit.pu_code}</p>
+        {/* ── 4-Step Field Mission Stepper ────────────────────────────── */}
+        <section aria-label="Field mission progress" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {missionSteps.map((m) => (
+            <button
+              key={m.step}
+              type="button"
+              onClick={m.action}
+              className={`flex items-start gap-3 rounded-2xl border p-4 text-left transition-all ${
+                m.state === 'done'
+                  ? 'border-emerald-500/35 bg-emerald-950/20 hover:border-emerald-400/60'
+                  : m.state === 'review'
+                  ? 'border-blue-500/40 bg-blue-950/25 hover:border-blue-400'
+                  : m.state === 'active'
+                  ? 'border-sky-500/40 bg-slate-900/80 hover:border-sky-400'
+                  : 'border-slate-800/80 bg-slate-900/40 opacity-75 hover:opacity-100'
+              }`}
+            >
+              <span
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-black ${
+                  m.state === 'done'
+                    ? 'bg-emerald-500 text-slate-950'
+                    : m.state === 'review'
+                    ? 'bg-blue-500 text-white'
+                    : m.state === 'active'
+                    ? 'bg-sky-500 text-slate-950'
+                    : 'bg-slate-800 text-slate-400'
+                }`}
+              >
+                {m.state === 'done' ? <CheckCircle2 size={15} /> : m.step}
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-white leading-tight">{m.title}</p>
+                <p
+                  className={`text-xs mt-1 ${
+                    m.state === 'done'
+                      ? 'text-emerald-300'
+                      : m.state === 'review'
+                      ? 'text-blue-300'
+                      : 'text-slate-400'
+                  }`}
+                >
+                  {m.detail}
+                </p>
               </div>
-              <div className={`flex items-start gap-3 rounded-xl p-3 ${hasCoordinate ? 'bg-emerald-500/10' : 'bg-amber-500/10'}`}>
-                {hasCoordinate ? <CheckCircle2 className="mt-0.5 text-emerald-400" size={20} aria-hidden="true" /> : <LocateFixed className="mt-0.5 text-amber-400" size={20} aria-hidden="true" />}
+            </button>
+          ))}
+        </section>
+
+        {/* ── Hero Cards: Next Election + Assigned Polling Unit ────────── */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-7">
+            {nextElection ? (
+              <NextElectionCard election={nextElection} />
+            ) : (
+              <div className="h-full rounded-2xl border border-slate-800 bg-slate-900/60 p-6 flex flex-col justify-between">
                 <div>
-                  <p className={`text-sm font-bold ${hasCoordinate ? 'text-emerald-300' : 'text-amber-300'}`}>
-                    {hasCoordinate ? 'Location verified' : 'Location not yet verified'}
-                  </p>
-                  <p className="mt-0.5 text-xs text-slate-300">
-                    {hasCoordinate ? 'Approved coordinates are on file for this polling unit.' : 'Capture the GPS location and photos so the admin can approve it.'}
+                  <p className="text-xs font-bold uppercase tracking-widest text-sky-400">Next Election</p>
+                  <h3 className="text-xl font-bold text-white mt-2">
+                    {elections.isLoading ? 'Loading election schedule…' : 'No upcoming election scheduled'}
+                  </h3>
+                  <p className="text-sm text-slate-400 mt-1">
+                    You can still verify your assigned polling unit location and test incident reporting ahead of election day.
                   </p>
                 </div>
               </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {!hasCoordinate && (
-                  <button
-                    onClick={() => navigate(`/register-polling-unit?pu=${pollingUnit.id}`)}
-                    className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-bold text-slate-900 hover:bg-amber-400"
-                  >
-                    <LocateFixed size={18} aria-hidden="true" /> Verify location
-                  </button>
-                )}
+            )}
+          </div>
+
+          <section
+            aria-labelledby="assignment-heading"
+            className="lg:col-span-5 rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6 flex flex-col justify-between gap-4 shadow-lg"
+          >
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/15 border border-blue-500/25 text-sky-400">
+                  <MapPin size={19} aria-hidden="true" />
+                </span>
+                <div className="flex items-center gap-2">
+                  {isOfflineCopy && (
+                    <span className="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-slate-300">
+                      Offline Copy
+                    </span>
+                  )}
+                  {!isLoading && pollingUnit && (
+                    <span
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-bold border ${
+                        hasCoordinate
+                          ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
+                          : hasPendingSubmission
+                          ? 'border-blue-500/30 bg-blue-500/15 text-blue-300'
+                          : 'border-amber-500/30 bg-amber-500/15 text-amber-300'
+                      }`}
+                    >
+                      {hasCoordinate ? 'Location Verified' : hasPendingSubmission ? 'Pending Admin Review' : 'Needs GPS Pin'}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <p id="assignment-heading" className="text-xs font-bold uppercase tracking-widest text-sky-400">
+                Your Assigned Polling Unit
+              </p>
+
+              {isLoading ? (
+                <div className="mt-3 h-14 animate-pulse rounded-xl bg-slate-800/70" />
+              ) : pollingUnit ? (
+                <div className="mt-2">
+                  <h3 className="text-lg font-bold text-white leading-snug">{pollingUnit.name}</h3>
+                  <p className="text-xs font-mono text-slate-400 mt-1">{pollingUnit.pu_code}</p>
+                </div>
+              ) : (
+                <div className="mt-2">
+                  <h3 className="text-lg font-bold text-white">Assignment Pending</h3>
+                  <p className="text-sm text-slate-400 mt-1">
+                    Your state administrator will assign your polling unit and notify your inbox.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {pollingUnit ? (
+              <div className="flex flex-wrap gap-2.5 pt-2 border-t border-slate-800">
                 <button
-                  onClick={() => navigate('/checkin')}
-                  disabled={!hasCoordinate}
-                  className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-400"
+                  type="button"
+                  onClick={() => navigate(hasCoordinate ? '/checkin' : `/register-polling-unit?pu=${pollingUnit.id}`)}
+                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 px-4 py-2.5 text-sm font-bold text-white transition-colors"
                 >
-                  Check in at polling unit <ArrowRight size={16} aria-hidden="true" />
+                  {hasCoordinate ? <LocateFixed size={16} /> : <Crosshair size={16} />}
+                  <span>{hasCoordinate ? 'Check In Now' : 'Verify Location & Photo'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/assignment')}
+                  className="inline-flex items-center justify-center rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-700 px-3.5 py-2.5 text-xs font-bold text-slate-200 transition-colors"
+                >
+                  Details
                 </button>
               </div>
-            </div>
-          ) : (
-            <p className="mt-3 text-sm text-slate-400">
-              You haven't been assigned to a polling unit yet. Your admin will notify you in your inbox when you are.
-            </p>
-          )}
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigate('/register-polling-unit')}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-700 px-4 py-2.5 text-sm font-bold text-white transition-colors"
+              >
+                Propose Missing Polling Unit <ChevronRight size={15} />
+              </button>
+            )}
+          </section>
         </section>
 
-        <section aria-labelledby="actions-heading" className="flex flex-col gap-3">
-          <h2 id="actions-heading" className="text-sm font-bold uppercase tracking-wider text-slate-400">Field actions</h2>
-          <div className="grid grid-cols-2 gap-3">
-            <QuickAction
-              icon={<AlertTriangle size={20} aria-hidden="true" />}
-              title="Report incident"
-              hint={pollingUnit ? 'Details, GPS and evidence' : 'Needs an assignment'}
-              onClick={() => navigate('/report')}
-              disabled={!pollingUnit}
-              tone="bg-gradient-to-br from-rose-600 to-red-800"
+        {/* ── Field Actions Grid ──────────────────────────────────────── */}
+        <section aria-labelledby="actions-heading" className="space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-widest text-sky-400">Quick Access</p>
+              <h2 id="actions-heading" className="text-lg font-bold text-white">Field Actions</h2>
+            </div>
+            <span className="text-xs text-slate-400">Touch-ready field tools</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <QuickActionCard
+              icon={<Crosshair size={20} />}
+              title="Verify Polling Unit"
+              hint={pollingUnit ? 'Pin GPS + upload photo' : 'Submit missing PU'}
+              onClick={() => navigate(pollingUnit ? `/register-polling-unit?pu=${pollingUnit.id}` : '/register-polling-unit')}
+              accent="bg-sky-500/15 border-sky-500/30 text-sky-400"
             />
-            <QuickAction
-              icon={<LocateFixed size={20} aria-hidden="true" />}
-              title="Check in"
-              hint={hasCoordinate ? 'Confirm you are on site' : 'After location approval'}
+            <QuickActionCard
+              icon={<LocateFixed size={20} />}
+              title="On-Site Check-In"
+              hint={hasCoordinate ? 'Confirm presence within 500m' : 'Unlocks after location approval'}
               onClick={() => navigate('/checkin')}
               disabled={!hasCoordinate}
-              tone="bg-gradient-to-br from-emerald-600 to-teal-800"
+              accent="bg-emerald-500/15 border-emerald-500/30 text-emerald-400"
             />
-            <QuickAction
-              icon={<UserPlus size={20} aria-hidden="true" />}
-              title="Register polling unit"
-              hint="Add or verify a unit's location"
-              onClick={() => navigate('/register-polling-unit')}
-              tone="bg-gradient-to-br from-blue-600 to-indigo-800"
+            <QuickActionCard
+              icon={<AlertTriangle size={20} />}
+              title="Report Incident"
+              hint={pollingUnit ? 'Details, GPS & photo/video' : 'Requires an assignment'}
+              onClick={() => navigate('/report')}
+              disabled={!pollingUnit}
+              accent="bg-rose-500/15 border-rose-500/30 text-rose-400"
             />
-            <QuickAction
-              icon={<ClipboardList size={20} aria-hidden="true" />}
-              title="Inbox"
-              hint="Assignments and updates"
+            <QuickActionCard
+              icon={<Radio size={20} />}
+              title="Live Election Session"
+              hint="Live GPS stream & quick incident"
+              onClick={() => navigate('/election-monitoring')}
+              accent="bg-indigo-500/15 border-indigo-500/30 text-indigo-400"
+            />
+            <QuickActionCard
+              icon={<MapPin size={20} />}
+              title="My Assignment"
+              hint={pollingUnit ? pollingUnit.pu_code : 'View assignment status'}
+              onClick={() => navigate('/assignment')}
+              accent="bg-amber-500/15 border-amber-500/30 text-amber-400"
+            />
+            <QuickActionCard
+              icon={<MessageSquare size={20} />}
+              title="Situation Room Inbox"
+              hint="Assignments & review notes"
               onClick={scrollToInbox}
-              tone="bg-gradient-to-br from-violet-600 to-purple-800"
+              accent="bg-purple-500/15 border-purple-500/30 text-purple-400"
               badge={inbox.data?.unread_count}
             />
           </div>
         </section>
 
-        <UpcomingElections />
+        {/* ── Lower Telemetry Grid: Sync Activity & Upcoming Elections ── */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-7">
+            <UpcomingElections />
+          </div>
+
+          <section aria-labelledby="sync-heading" className="lg:col-span-5 rounded-2xl border border-slate-800 bg-slate-900/60 p-5 shadow-lg flex flex-col justify-between gap-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-widest text-sky-400">Device Storage</p>
+                <h2 id="sync-heading" className="text-lg font-bold text-white mt-0.5">Offline Sync Queue</h2>
+              </div>
+              <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold border ${
+                isSyncing
+                  ? 'border-blue-500/30 bg-blue-500/15 text-blue-300'
+                  : isOnline
+                  ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
+                  : 'border-amber-500/30 bg-amber-500/15 text-amber-300'
+              }`}>
+                <Clock size={12} />
+                {isSyncing ? 'Syncing now' : isOnline ? 'Ready to sync' : 'Waiting for network'}
+              </span>
+            </div>
+
+            <dl className="grid grid-cols-3 gap-3">
+              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 text-center">
+                <dt className="text-xs font-semibold text-slate-400">Queued</dt>
+                <dd className="text-2xl font-black text-amber-300 font-mono mt-1">{pendingCount}</dd>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 text-center">
+                <dt className="text-xs font-semibold text-slate-400">Synced</dt>
+                <dd className="text-2xl font-black text-emerald-400 font-mono mt-1">{stats.synced}</dd>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 text-center">
+                <dt className="text-xs font-semibold text-slate-400">Attention</dt>
+                <dd className={`text-2xl font-black font-mono mt-1 ${failedCount > 0 ? 'text-rose-400' : 'text-slate-300'}`}>
+                  {failedCount}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-950/20 px-3.5 py-2.5 text-xs text-emerald-200">
+              <ShieldCheck size={15} className="text-emerald-400 shrink-0" aria-hidden="true" />
+              <span>
+                <Upload size={12} className="inline mr-1" aria-hidden="true" />
+                Your offline submissions and photos are stored securely on this device until synced.
+              </span>
+            </div>
+          </section>
+        </section>
 
         <InboxPanel />
-
-        <section aria-labelledby="sync-heading" className="rounded-2xl border border-slate-700/50 bg-slate-800/40 p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 id="sync-heading" className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-slate-400">
-              <Upload size={16} aria-hidden="true" /> Sync
-            </h2>
-            <span className="rounded-full bg-slate-700/60 px-2.5 py-1 text-[11px] font-semibold text-slate-300">
-              {isSyncing ? 'Syncing…' : isOnline ? 'Ready' : 'Waiting for network'}
-            </span>
-          </div>
-          <dl className="mt-4 grid grid-cols-3 gap-3 text-center">
-            <div><dt className="text-[11px] uppercase text-slate-500">Queued</dt><dd className="text-2xl font-black">{pendingCount}</dd></div>
-            <div><dt className="text-[11px] uppercase text-slate-500">Synced</dt><dd className="text-2xl font-black">{stats.synced}</dd></div>
-            <div><dt className="text-[11px] uppercase text-slate-500">Attention</dt><dd className={`text-2xl font-black ${failedCount > 0 ? 'text-rose-400' : ''}`}>{failedCount}</dd></div>
-          </dl>
-          <p className="mt-4 text-xs text-slate-500">
-            {lastSyncTime
-              ? `Last completed sync: ${new Date(lastSyncTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-              : 'Reports stay safely on this device until they sync.'}
-          </p>
-        </section>
-      </main>
-    </div>
+      </div>
+    </ObserverLayout>
   );
 };

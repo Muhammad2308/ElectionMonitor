@@ -25,17 +25,36 @@ export interface PollingUnit {
   name: string;
   latitude: number | null;
   longitude: number | null;
+  is_registered?: boolean;
+  ward?: {
+    name: string;
+    lga?: {
+      name: string;
+      state?: { name: string } | null;
+    } | null;
+  } | null;
+}
+
+export interface ElectionSchedule {
+  id: number;
+  starts_at: string;
+  status?: 'scheduled' | 'active' | 'postponed' | 'completed' | string;
+  election?: { id: number; name: string; type?: string } | null;
 }
 
 export interface Incident {
   id: string; // UUID
   user_id: number;
+  election_schedule_id?: number | null;
   polling_unit_id: number;
   category_id: number;
+  severity?: string;
   description: string;
   incident_time: string;
   latitude: number | null;
   longitude: number | null;
+  location_accuracy_m?: number | null;
+  captured_at?: string;
   sync_status: 'pending' | 'synced' | 'failed';
   created_at: string;
 }
@@ -67,9 +86,13 @@ export interface QueuedAction {
 export interface ObserverAssignment {
   id: number;
   user_id: number;
+  observer_id?: number;
   polling_unit_id: number;
+  election_schedule_id?: number | null;
   election_date: string;
+  status?: 'pending_confirmation' | 'accepted' | 'declined' | 'recalled' | 'completed' | string;
   polling_unit: PollingUnit;
+  election_schedule?: ElectionSchedule | null;
   cached_at: string;
 }
 

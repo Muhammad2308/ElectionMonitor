@@ -44,11 +44,14 @@
 .admin-shell.light .text-slate-500                        { color:#74859a !important; }
 .admin-shell.light .text-indigo-400                       { color:#4f5dab !important; }
 .admin-shell.light .text-emerald-400                      { color:#059669 !important; }
+.admin-shell.light button.text-white,
+.admin-shell.light a.text-white                         { color:#ffffff !important; }
 
 /* Sidebar & Header */
 .admin-shell.light aside,
 .admin-shell.light header                                 { background:rgba(255,255,255,0.9) !important; border-color:#d0daea !important; }
 .admin-shell.light aside a                               { color:#5a6e88; }
+.admin-shell.light aside.state-admin-sidebar a[aria-current='page'] { color:#1e3a8a !important; }
 .admin-shell.light aside a:hover                         { background:rgba(59,130,246,0.07) !important; color:#17263b !important; }
 
 /* Backdrop backgrounds */

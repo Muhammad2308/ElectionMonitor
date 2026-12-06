@@ -35,12 +35,13 @@ export const IncidentForm: React.FC = () => {
 
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!selectedCategory || !user || !assignment) return;
+    if (!selectedCategory || !user || !assignment || assignment.status !== 'accepted' || !pollingUnit?.is_registered) return;
     setIsSaving(true);
     try {
       const incident = {
-        id: crypto.randomUUID(), user_id: user.id, polling_unit_id: assignment.polling_unit_id, category_id: selectedCategory,
+        id: crypto.randomUUID(), user_id: user.id, polling_unit_id: assignment.polling_unit_id, election_schedule_id: assignment.election_schedule_id, category_id: selectedCategory,
         description, incident_time: new Date().toISOString(), latitude: position?.latitude ?? null, longitude: position?.longitude ?? null,
+        location_accuracy_m: position?.accuracy ?? null,
         sync_status: 'pending' as const, created_at: new Date().toISOString(),
       };
       await db.incidents.add(incident);
@@ -51,7 +52,7 @@ export const IncidentForm: React.FC = () => {
   };
 
   if (assignmentLoading) return <div className="report-loading"><LoaderCircle className="spin" /> Loading your field assignment…</div>;
-  if (!assignment || !pollingUnit) return <div className="report-loading"><AlertTriangle /> No active polling-unit assignment is available.</div>;
+  if (!assignment || !pollingUnit || assignment.status !== 'accepted' || !pollingUnit.is_registered) return <div className="report-loading"><AlertTriangle /> Accept an assignment and wait for polling-unit verification before reporting an incident.</div>;
 
   return <div className="report-shell"><style>{css}</style>
     <header className="report-header"><button onClick={() => navigate('/dashboard')}><ArrowLeft size={19} /> Back</button><div><strong>ElectWatch</strong><span>SECURE FIELD REPORT</span></div><div className="secure"><ShieldCheck size={16} /> Encrypted queue</div><ThemeToggle /></header>

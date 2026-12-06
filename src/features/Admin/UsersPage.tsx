@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import AdminLayout from '../../components/Layout/AdminLayout';
 import { Badge, Button } from '../../components/UI';
@@ -6,6 +6,25 @@ import { usersAPI, rolesAPI, observerAssignmentsAPI, type AdminUser } from './ap
 import api from '../../api';
 import { useAuthStore } from '../../store/useAuthStore';
 import { geographyAPI, type GeoLga, type GeoPollingUnit } from '../PollingUnits/api';
+import { MapPinPlus, Building2, UserX, UserCheck, CheckCircle2, Loader2, Trash2 } from 'lucide-react';
+
+const ActionTooltip: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => {
+  return (
+    <div className="group relative inline-flex items-center justify-center">
+      {children}
+      <div
+        role="tooltip"
+        className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 z-50 flex flex-col items-center opacity-0 scale-95 group-hover:opacity-100 group-hover:scale-100 transition-all duration-150 ease-out"
+      >
+        <span className="whitespace-nowrap rounded-lg border border-slate-700/90 bg-slate-900/95 px-2.5 py-1 text-xs font-semibold text-slate-100 shadow-2xl backdrop-blur-md">
+          {label}
+        </span>
+        <span className="h-0 w-0 border-x-4 border-x-transparent border-t-4 border-t-slate-900/95" />
+      </div>
+    </div>
+  );
+};
+
 
 const statusVariant: Record<string, 'success' | 'default' | 'danger'> = {
   active: 'success',
@@ -142,28 +161,83 @@ export const UsersPage: React.FC = () => {
                     <Badge variant={statusVariant[u.status] ?? 'default'}>{u.status}</Badge>
                   </td>
                   <td style={{ padding: '20px 24px' }}>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex items-center gap-2">
                       {currentRole === 'state_master_admin' && u.role === 'state_admin' && (
-                        <Button size="sm" variant="secondary" onClick={() => setAssignmentTarget({ user: u, mode: 'lga' })}>
-                          Assign LGA
-                        </Button>
+                        <ActionTooltip label="Assign LGA">
+                          <button
+                            type="button"
+                            title="Assign LGA"
+                            aria-label={`Assign LGA to ${u.name}`}
+                            onClick={() => setAssignmentTarget({ user: u, mode: 'lga' })}
+                            className="h-9 w-9 rounded-full flex items-center justify-center border border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-indigo-600 hover:border-indigo-500 hover:text-white transition-all duration-200 hover:scale-110 active:scale-95 shadow-md focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                          >
+                            <Building2 size={16} strokeWidth={2.2} />
+                          </button>
+                        </ActionTooltip>
                       )}
                       {(currentRole === 'state_master_admin' || currentRole === 'state_admin') && u.role === 'observer' && (
                         (u.assignments_count ?? 0) === 0 ? (
-                          <Button size="sm" variant="secondary" onClick={() => setAssignmentTarget({ user: u, mode: 'polling-unit' })}>
-                            Assign polling unit
-                          </Button>
-                        ) : <span className="rounded-lg bg-emerald-950/50 px-3 py-2 text-xs font-semibold text-emerald-300">Polling unit assigned</span>
+                          <ActionTooltip label="Assign polling unit">
+                            <button
+                              type="button"
+                              title="Assign polling unit"
+                              aria-label={`Assign polling unit to ${u.name}`}
+                              onClick={() => setAssignmentTarget({ user: u, mode: 'polling-unit' })}
+                              className="h-9 w-9 rounded-full flex items-center justify-center border border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-blue-600 hover:border-blue-500 hover:text-white transition-all duration-200 hover:scale-110 active:scale-95 shadow-md focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                            >
+                              <MapPinPlus size={16} strokeWidth={2.2} />
+                            </button>
+                          </ActionTooltip>
+                        ) : (
+                          <ActionTooltip label="Polling unit assigned (click to reassign)">
+                            <button
+                              type="button"
+                              title="Polling unit assigned (click to reassign)"
+                              aria-label={`Polling unit assigned to ${u.name}`}
+                              onClick={() => setAssignmentTarget({ user: u, mode: 'polling-unit' })}
+                              className="h-9 w-9 rounded-full flex items-center justify-center border border-emerald-500/40 bg-emerald-500/15 text-emerald-400 hover:bg-emerald-600 hover:border-emerald-500 hover:text-white transition-all duration-200 hover:scale-110 active:scale-95 shadow-md focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+                            >
+                              <CheckCircle2 size={16} strokeWidth={2.2} />
+                            </button>
+                          </ActionTooltip>
+                        )
                       )}
                       {currentRole === 'state_master_admin' && (
-                        <Button
-                          size="sm"
-                          variant={u.status === 'suspended' ? 'success' : 'danger'}
-                          isLoading={suspendMutation.isPending && suspendMutation.variables === u.id}
-                          onClick={() => suspendMutation.mutate(u.id)}
-                        >
-                          {u.status === 'suspended' ? 'Reactivate' : 'Suspend'}
-                        </Button>
+                        u.status === 'suspended' ? (
+                          <ActionTooltip label="Reactivate user">
+                            <button
+                              type="button"
+                              title="Reactivate user"
+                              aria-label={`Reactivate ${u.name}`}
+                              disabled={suspendMutation.isPending && suspendMutation.variables === u.id}
+                              onClick={() => suspendMutation.mutate(u.id)}
+                              className="h-9 w-9 rounded-full flex items-center justify-center border border-emerald-500/40 bg-emerald-500/15 text-emerald-400 hover:bg-emerald-600 hover:border-emerald-500 hover:text-white transition-all duration-200 hover:scale-110 active:scale-95 shadow-md focus:outline-none focus:ring-2 focus:ring-emerald-500/50 disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              {suspendMutation.isPending && suspendMutation.variables === u.id ? (
+                                <Loader2 size={16} className="animate-spin text-emerald-400" />
+                              ) : (
+                                <UserCheck size={16} strokeWidth={2.2} />
+                              )}
+                            </button>
+                          </ActionTooltip>
+                        ) : (
+                          <ActionTooltip label="Suspend user">
+                            <button
+                              type="button"
+                              title="Suspend user"
+                              aria-label={`Suspend ${u.name}`}
+                              disabled={suspendMutation.isPending && suspendMutation.variables === u.id}
+                              onClick={() => suspendMutation.mutate(u.id)}
+                              className="h-9 w-9 rounded-full flex items-center justify-center border border-rose-500/40 bg-rose-500/15 text-rose-400 hover:bg-rose-600 hover:border-rose-600 hover:text-white transition-all duration-200 hover:scale-110 active:scale-95 shadow-md focus:outline-none focus:ring-2 focus:ring-rose-500/50 disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              {suspendMutation.isPending && suspendMutation.variables === u.id ? (
+                                <Loader2 size={16} className="animate-spin text-rose-400" />
+                              ) : (
+                                <UserX size={16} strokeWidth={2.2} />
+                              )}
+                            </button>
+                          </ActionTooltip>
+                        )
                       )}
                     </div>
                   </td>
@@ -217,17 +291,128 @@ const modalError = (error: any): string => {
   return first?.[0] ?? error?.response?.data?.message ?? 'The assignment could not be saved.';
 };
 
+const pollingUnitLabel = (unit: GeoPollingUnit) =>
+  `${unit.name}${unit.pu_code ? ` (${unit.pu_code})` : ''}`;
+
+const SearchablePollingUnitSelect: React.FC<{
+  inputId: string;
+  options: GeoPollingUnit[];
+  value: string;
+  onChange: (value: string) => void;
+  disabled: boolean;
+}> = ({ inputId, options, value, onChange, disabled }) => {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listId = `${inputId}-options`;
+  const selected = options.find((unit) => String(unit.id) === value);
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  const matches = options.filter((unit) =>
+    pollingUnitLabel(unit).toLocaleLowerCase().includes(normalizedQuery),
+  );
+  const visibleOptions = matches.slice(0, 50);
+
+  const selectOption = (unit: GeoPollingUnit) => {
+    onChange(String(unit.id));
+    setQuery('');
+    setOpen(false);
+  };
+
+  return (
+    <div className="relative mt-2">
+      <input
+        id={inputId}
+        ref={inputRef}
+        type="text"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-activedescendant={open && visibleOptions[activeIndex] ? `${listId}-${visibleOptions[activeIndex].id}` : undefined}
+        autoComplete="off"
+        required
+        value={open ? query : selected ? pollingUnitLabel(selected) : ''}
+        placeholder={disabled ? 'Select an LGA first' : 'Search by polling unit name or code…'}
+        disabled={disabled}
+        onFocus={() => {
+          setQuery(selected ? pollingUnitLabel(selected) : '');
+          setActiveIndex(0);
+          setOpen(true);
+        }}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setActiveIndex(0);
+          setOpen(true);
+          onChange('');
+        }}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            if (!open) {
+              setQuery('');
+              setOpen(true);
+              setActiveIndex(0);
+            } else {
+              setActiveIndex((index) => Math.max(0, Math.min(index + 1, visibleOptions.length - 1)));
+            }
+          } else if (event.key === 'ArrowUp' && open) {
+            event.preventDefault();
+            setActiveIndex((index) => Math.max(index - 1, 0));
+          } else if (event.key === 'Enter' && open && visibleOptions[activeIndex]) {
+            event.preventDefault();
+            selectOption(visibleOptions[activeIndex]);
+          } else if (event.key === 'Escape' && open) {
+            event.preventDefault();
+            setOpen(false);
+            setQuery('');
+            inputRef.current?.blur();
+          }
+        }}
+        className="w-full rounded-xl border border-slate-700 bg-slate-800 p-3 text-white placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+      />
+      {open && (
+        <ul
+          id={listId}
+          role="listbox"
+          className="absolute z-[60] mt-2 max-h-64 w-full overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 p-1 shadow-2xl"
+        >
+          {visibleOptions.map((unit, index) => (
+            <li
+              id={`${listId}-${unit.id}`}
+              key={unit.id}
+              role="option"
+              aria-selected={String(unit.id) === value}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => selectOption(unit)}
+              className={`cursor-pointer rounded-lg px-3 py-2 text-sm text-white hover:bg-slate-800 ${index === activeIndex ? 'bg-slate-800' : ''}`}
+            >
+              <span className="block">{unit.name}</span>
+              {unit.pu_code && <span className="mt-0.5 block text-xs text-slate-400">{unit.pu_code}</span>}
+            </li>
+          ))}
+          {visibleOptions.length === 0 && (
+            <li className="px-3 py-3 text-sm text-slate-400">No polling units match that search.</li>
+          )}
+          {matches.length > visibleOptions.length && (
+            <li className="px-3 py-2 text-xs text-slate-500">Showing the first 50 matches. Type more to narrow the list.</li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+};
+
 const AssignmentModal: React.FC<{
   user: AdminUser;
   mode: 'lga' | 'polling-unit';
   onClose: () => void;
   onSuccess: () => void;
 }> = ({ user, mode, onClose, onSuccess }) => {
-  const today = new Date();
-  const localToday = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   const [selectedLgaId, setSelectedLgaId] = useState('');
   const [selectedPuId, setSelectedPuId] = useState('');
-  const [electionDate, setElectionDate] = useState(localToday);
+  const [scheduleId, setScheduleId] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -252,6 +437,11 @@ const AssignmentModal: React.FC<{
     enabled: mode === 'polling-unit' && Boolean(selectedLgaId),
   });
   const pollingUnits = (pollingUnitsQuery.data?.data ?? []).filter((pu: GeoPollingUnit) => pu.lga_id === Number(selectedLgaId));
+  const schedulesQuery = useQuery({
+    queryKey: ['election-schedules', user.state_id],
+    queryFn: async () => (await api.get('/elections/upcoming')).data.data,
+  });
+  const schedules = (schedulesQuery.data ?? []).filter((schedule: { id: number; state_id?: number | null }) => schedule.state_id === user.state_id || schedule.state_id == null);
 
   const lgaMutation = useMutation({
     mutationFn: (lgaId: number) => usersAPI.assignLga(user.id, lgaId),
@@ -273,7 +463,7 @@ const AssignmentModal: React.FC<{
     mutationFn: () => observerAssignmentsAPI.create({
       user_id: user.id,
       polling_unit_id: Number(selectedPuId),
-      election_date: electionDate,
+      election_schedule_id: Number(scheduleId),
     }),
     onSuccess,
     onError: (err) => setError(modalError(err)),
@@ -309,7 +499,22 @@ const AssignmentModal: React.FC<{
                   {(assignedLgasQuery.data?.data ?? []).map((assignment) => (
                     <div key={assignment.id} className="flex items-center justify-between rounded-xl bg-slate-800/70 px-3 py-2">
                       <span className="text-sm text-white">{assignment.lga?.name ?? `LGA ${assignment.lga_id}`}</span>
-                      <Button size="sm" variant="danger" isLoading={removeLgaMutation.isPending && removeLgaMutation.variables === assignment.lga_id} onClick={() => removeLgaMutation.mutate(assignment.lga_id)}>Remove</Button>
+                      <ActionTooltip label="Remove LGA assignment">
+                        <button
+                          type="button"
+                          title="Remove LGA assignment"
+                          aria-label={`Remove ${assignment.lga?.name ?? assignment.lga_id} assignment`}
+                          disabled={removeLgaMutation.isPending && removeLgaMutation.variables === assignment.lga_id}
+                          onClick={() => removeLgaMutation.mutate(assignment.lga_id)}
+                          className="h-8 w-8 rounded-full flex items-center justify-center border border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-600 hover:border-rose-600 hover:text-white transition-all duration-200 hover:scale-110 active:scale-95 shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500/50 disabled:opacity-50"
+                        >
+                          {removeLgaMutation.isPending && removeLgaMutation.variables === assignment.lga_id ? (
+                            <Loader2 size={14} className="animate-spin text-rose-400" />
+                          ) : (
+                            <Trash2 size={14} />
+                          )}
+                        </button>
+                      </ActionTooltip>
                     </div>
                   ))}
                   {!assignedLgasQuery.data?.data.length && <p className="text-sm text-slate-500">No LGAs assigned yet.</p>}
@@ -318,7 +523,15 @@ const AssignmentModal: React.FC<{
             </div>
           </div>
         ) : (
-          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setError(null); pollingUnitMutation.mutate(); }}>
+          <form className="space-y-4" onSubmit={(e) => {
+            e.preventDefault();
+            if (!selectedPuId) {
+              setError('Choose a polling unit from the search results.');
+              return;
+            }
+            setError(null);
+            pollingUnitMutation.mutate();
+          }}>
             <label className="block text-sm font-semibold text-slate-300">
               Political LGA
               <select required value={selectedLgaId} onChange={(e) => { setSelectedLgaId(e.target.value); setSelectedPuId(''); }} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-800 p-3 text-white" disabled={lgasQuery.isLoading || lgas.length === 0}>
@@ -328,21 +541,29 @@ const AssignmentModal: React.FC<{
             </label>
             {lgasQuery.isLoading && <p className="text-sm text-slate-400">Loading LGAs for {user.state_name ?? 'this state'}…</p>}
             {!lgasQuery.isLoading && !lgasQuery.isError && lgas.length === 0 && <p className="rounded-xl bg-amber-950/30 p-3 text-sm text-amber-200">No assigned LGAs are available for this account. Ask the state master admin to assign an LGA before assigning observers.</p>}
-            <label className="block text-sm font-semibold text-slate-300">
-              Polling unit
-              <select required value={selectedPuId} onChange={(e) => setSelectedPuId(e.target.value)} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-800 p-3 text-white" disabled={!selectedLgaId || pollingUnitsQuery.isLoading || pollingUnits.length === 0}>
-                <option value="">{!selectedLgaId ? 'Select an LGA first' : pollingUnitsQuery.isLoading ? 'Loading polling units…' : 'Select a polling unit'}</option>
-                {pollingUnits.map((pu) => <option key={pu.id} value={pu.id}>{pu.name} {pu.pu_code ? `(${pu.pu_code})` : ''}</option>)}
-              </select>
-            </label>
+            <div>
+              <label htmlFor={`polling-unit-search-${user.id}`} className="block text-sm font-semibold text-slate-300">
+                Polling unit
+              </label>
+              <SearchablePollingUnitSelect
+                inputId={`polling-unit-search-${user.id}`}
+                options={pollingUnits}
+                value={selectedPuId}
+                onChange={setSelectedPuId}
+                disabled={!selectedLgaId || pollingUnitsQuery.isLoading || pollingUnits.length === 0}
+              />
+            </div>
             {selectedLgaId && !pollingUnitsQuery.isLoading && !pollingUnitsQuery.isError && pollingUnits.length === 0 && <p className="text-sm text-amber-200">No polling units were found for the selected LGA.</p>}
             <label className="block text-sm font-semibold text-slate-300">
-              Election date
-              <input required type="date" value={electionDate} onChange={(e) => setElectionDate(e.target.value)} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-800 p-3 text-white" />
+              Registered election
+              <select required value={scheduleId} onChange={(e) => setScheduleId(e.target.value)} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-800 p-3 text-white" disabled={schedulesQuery.isLoading || schedules.length === 0}>
+                <option value="">Select an election</option>
+                {schedules.map((schedule: { id: number; title: string; starts_at: string }) => <option key={schedule.id} value={schedule.id}>{schedule.title} · {new Date(schedule.starts_at).toLocaleString()}</option>)}
+              </select>
             </label>
             <div className="flex justify-end gap-3 pt-2">
               <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-              <Button type="submit" isLoading={pollingUnitMutation.isPending} disabled={!selectedPuId}>Assign observer</Button>
+              <Button type="submit" isLoading={pollingUnitMutation.isPending} disabled={!selectedPuId || !scheduleId}>Assign observer</Button>
             </div>
           </form>
         )}
@@ -364,7 +585,7 @@ const CreateUserModal: React.FC<{
   onClose: () => void;
   onCreated: () => void;
 }> = ({ roles, lockedStateId, lockedStateName, lockRole = false, onClose, onCreated }) => {
-  const [form, setForm] = useState<{ name: string; email: string; password: string; role: string; state_id?: number; lga_id?: number }>({
+  const [form, setForm] = useState<{ name: string; email: string; password: string; role: string; state_id?: number; lga_id?: number; contestant_registration_id?: number }>({
     name: '',
     email: '',
     password: '',
@@ -387,6 +608,14 @@ const CreateUserModal: React.FC<{
     enabled: needsLga && Boolean(form.state_id),
   });
   const lgaList = Array.isArray(lgas.data) ? lgas.data : (lgas.data as any)?.data ?? [];
+  const elections = useQuery({
+    queryKey: ['admin-user-create', 'registered-elections', form.state_id],
+    queryFn: async () => (await api.get<any>('/elections/upcoming')).data?.data ?? [],
+    enabled: form.role === 'observer' && Boolean(form.state_id),
+  });
+  const eligibleElections = (elections.data ?? []).filter((item: any) =>
+    item.state_id === form.state_id || item.state_id == null,
+  ).filter((item: any) => Number(item.contestant_registration_id) > 0);
 
   useEffect(() => {
     setForm((current) => ({ ...current, state_id: lockedStateId ?? current.state_id, role: lockRole ? 'observer' : current.role }));
@@ -447,6 +676,21 @@ const CreateUserModal: React.FC<{
               </select>
               {lgas.isError && <span className="mt-1 block text-xs text-red-300">Could not load LGAs for this state.</span>}
               {!lgas.isLoading && !lgas.isError && form.state_id && lgaList.length === 0 && <span className="mt-1 block text-xs text-amber-300">No LGAs are available in this state or assigned to your account.</span>}
+            </label>
+          )}
+
+          {form.role === 'observer' && (
+            <label className="block text-sm font-semibold text-slate-300">
+              Paid contestant election
+              <select required value={form.contestant_registration_id ?? ''}
+                disabled={elections.isLoading || eligibleElections.length === 0}
+                onChange={(e) => setForm({ ...form, contestant_registration_id: e.target.value ? Number(e.target.value) : undefined })}
+                className="mt-2 w-full bg-slate-800 border border-slate-700 rounded-xl text-white disabled:cursor-not-allowed disabled:opacity-60"
+                style={{ padding: '14px 16px', fontSize: '15px' }}>
+                <option value="">{elections.isLoading ? 'Loading paid elections…' : 'Select a paid election'}</option>
+                {eligibleElections.map((item: any) => <option key={item.contestant_registration_id} value={item.contestant_registration_id}>{item.election_name} · {new Date(item.starts_at).toLocaleDateString()}</option>)}
+              </select>
+              {!elections.isLoading && eligibleElections.length === 0 && <span className="mt-1 block text-xs text-amber-300">No paid election is registered for this tenant and state.</span>}
             </label>
           )}
 
