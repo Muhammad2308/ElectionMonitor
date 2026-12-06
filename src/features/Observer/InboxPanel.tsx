@@ -71,7 +71,7 @@ export const InboxPanel: React.FC = () => {
             disabled={markAll.isPending}
             className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            <CheckCheck size={14} aria-hidden="true" /> Mark all read
+            <CheckCheck size={13} aria-hidden="true" /> Mark all read
           </button>
         )}
       </div>
@@ -131,6 +131,7 @@ export const InboxPanel: React.FC = () => {
                   </div>
                   <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300 sm:text-sm">{item.body}</p>
                 </div>
+                <span className="observer-inbox-arrow" aria-hidden="true">›</span>
               </button>
             </li>
           );

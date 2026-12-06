@@ -17,6 +17,7 @@ const MapView = lazy(() => import('./features/Admin/MapView'));
 const PollingUnitReviewPage = lazy(() => import('./features/Admin/PollingUnitReviewPage'));
 const RegisterPollingUnit = lazy(() => import('./features/PollingUnits/RegisterPollingUnit'));
 const ElectionMonitoring = lazy(() => import('./features/Observer/ElectionMonitoring'));
+const IncidentForm = lazy(() => import('./features/Incidents/IncidentForm').then((module) => ({ default: module.IncidentForm })));
 const InstallInvitationPage = lazy(() => import('./features/Observer/InstallInvitationPage').then((module) => ({ default: module.InstallInvitationPage })));
 const ElectionsSwitcherPage = lazy(() => import('./features/Observer/ElectionsSwitcherPage').then((module) => ({ default: module.ElectionsSwitcherPage })));
 const ObserverMapPage = lazy(() => import('./features/Observer/ObserverMapPage').then((module) => ({ default: module.ObserverMapPage })));
@@ -88,7 +89,7 @@ const App: React.FC = () => {
 
             {/* Observer field app */}
             <Route path="/dashboard" element={<ObserverRoute><Dashboard /></ObserverRoute>} />
-            <Route path="/report" element={<ObserverRoute><ElectionMonitoring /></ObserverRoute>} />
+            <Route path="/report" element={<ObserverRoute><IncidentForm /></ObserverRoute>} />
             <Route path="/checkin" element={<ObserverRoute><CheckIn /></ObserverRoute>} />
             <Route path="/assignment" element={<ObserverRoute><AssignmentDetails /></ObserverRoute>} />
             <Route path="/election-monitoring" element={<ObserverRoute><ElectionMonitoring /></ObserverRoute>} />
