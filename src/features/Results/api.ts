@@ -9,6 +9,25 @@ export interface ElectionResultPhoto {
   url: string;
 }
 
+export interface Party {
+  id: number;
+  name: string;
+  short_code: string;
+  is_active?: boolean;
+}
+
+export interface PartyVote {
+  party_id: number;
+  name: string;
+  short_code: string;
+  votes: number;
+}
+
+export interface BallotResponse {
+  election_schedule_id: number | null;
+  parties: Party[];
+}
+
 export interface ElectionResultTotals {
   accredited_voters: number | null;
   total_valid_votes: number | null;
@@ -48,6 +67,7 @@ export interface ElectionResult {
     role_type: string | null;
   };
   photos?: ElectionResultPhoto[];
+  party_votes?: PartyVote[];
   totals: ElectionResultTotals;
   reviewed_at: string | null;
   review_note: string | null;
@@ -61,6 +81,7 @@ export interface ResultsSummary {
     rejected_ballots: number;
     total_votes_cast: number;
   };
+  party_totals?: PartyVote[];
   counts: {
     total: number;
     pending: number;
@@ -75,11 +96,12 @@ export interface ResultsListResponse {
 }
 
 export interface VerifyResultPayload {
-  accredited_voters?: number | null;
-  total_valid_votes: number;
-  rejected_ballots: number;
-  total_votes_cast: number;
   review_note?: string;
+}
+
+export interface BallotPartyIdsResponse {
+  election_schedule_id: number;
+  party_ids: number[];
 }
 
 export const electionResultsAPI = {
@@ -91,10 +113,21 @@ export const electionResultsAPI = {
     api.get('/election-results', { params }),
   photoBlob: (url: string): Promise<Blob> =>
     api.get(url, { responseType: 'blob' }),
+  ballot: (assignmentId: number): Promise<{ data: BallotResponse }> =>
+    api.get('/election-results/ballot', { params: { assignment_id: assignmentId } }),
   verify: (id: number, body: VerifyResultPayload): Promise<{ data: ElectionResult }> =>
     api.post(`/election-results/${id}/verify`, body),
   reject: (id: number, review_note: string): Promise<{ data: ElectionResult }> =>
     api.post(`/election-results/${id}/reject`, { review_note }),
+};
+
+export const electionBallotAPI = {
+  parties: (): Promise<{ data: Party[] }> =>
+    api.get('/elections/parties'),
+  show: (scheduleId: number): Promise<{ data: BallotPartyIdsResponse }> =>
+    api.get(`/elections/schedules/${scheduleId}/ballot`),
+  update: (scheduleId: number, partyIds: number[]): Promise<{ data: BallotPartyIdsResponse }> =>
+    api.put(`/elections/schedules/${scheduleId}/ballot`, { party_ids: partyIds }),
 };
 
 export const emptyTotals = (): ElectionResultTotals => ({

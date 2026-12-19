@@ -26,6 +26,7 @@ const ObserverHelpPage = lazy(() => import('./features/Observer/ObserverHelpPage
 const SuperAdminGeoAuditPage = lazy(() => import('./features/Admin/SuperAdmin/SuperAdminGeoAuditPage'));
 const SuperAdminIncidentsPage = lazy(() => import('./features/Admin/SuperAdmin/SuperAdminIncidentsPage'));
 const ElectionsPage = lazy(() => import('./features/Admin/SuperAdmin/ElectionsPage'));
+const BallotPage = lazy(() => import('./features/Admin/BallotPage'));
 const AccessControlPage = lazy(() => import('./features/Admin/SuperAdmin/AccessControlPage'));
 const AcceptStateAdminInvitationPage = lazy(() => import('./features/Auth/AcceptStateAdminInvitationPage').then((module) => ({ default: module.AcceptStateAdminInvitationPage })));
 const ForcePasswordChangePage = lazy(() => import('./features/Auth/ForcePasswordChangePage').then((module) => ({ default: module.ForcePasswordChangePage })));
@@ -103,6 +104,7 @@ const App: React.FC = () => {
 
             {/* Admin / situation-room console */}
             <Route path="/admin/elections" element={<AdminRoute>{isSuperAdmin ? <ElectionsPage /> : <Navigate to={homeRouteForRole(role)} replace />}</AdminRoute>} />
+            <Route path="/admin/election-ballots" element={<AdminRoute>{isSuperAdmin ? <BallotPage /> : <Navigate to={homeRouteForRole(role)} replace />}</AdminRoute>} />
             <Route path="/admin/dashboard" element={<AdminRoute><AdminDashboard /></AdminRoute>} />
             <Route path="/admin/users" element={<AdminRoute><UsersPage /></AdminRoute>} />
             <Route path="/admin/roles" element={<AdminRoute><RolesPage /></AdminRoute>} />

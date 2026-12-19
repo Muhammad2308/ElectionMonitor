@@ -11,6 +11,7 @@ import {
   Layers,
   Maximize2,
   ScrollText,
+  Users,
   X,
   XCircle,
 } from 'lucide-react';
@@ -52,6 +53,12 @@ const extractError = (err: unknown): string => {
   return data?.message ?? (err instanceof Error ? err.message : 'Submission failed. Check your connection and try again.');
 };
 
+const parseCount = (raw: string): number | null => {
+  if (raw.trim() === '') return null;
+  const value = Number(raw);
+  return Number.isInteger(value) && value >= 0 ? value : null;
+};
+
 const isScheduleWindowActive = (
   schedule: { status?: string | null; ends_at?: string | null; starts_at?: string | null } | null | undefined,
 ): boolean => {
@@ -76,6 +83,14 @@ export const SubmitResult: React.FC = () => {
   const [photos, setPhotos] = useState<PendingPhoto[]>([]);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ src: string; label: string } | null>(null);
+
+  // EC08 summary totals (strings so inputs stay controlled while typing).
+  const [accredited, setAccredited] = useState('');
+  const [validVotes, setValidVotes] = useState('');
+  const [rejected, setRejected] = useState('');
+  const [cast, setCast] = useState('');
+  // Party vote entries keyed by party id.
+  const [partyVotes, setPartyVotes] = useState<Record<number, string>>({});
 
   const queuedResults = useLiveQuery(
     () => db.queued_actions.filter((action) => action.type === 'ELECTION_RESULT_SUBMISSION').toArray(),
@@ -104,6 +119,23 @@ export const SubmitResult: React.FC = () => {
     }
     return eligibleAssignments[0] ?? null;
   }, [assignment, eligibleAssignments]);
+
+  const ballot = useQuery({
+    queryKey: ['election-results', 'ballot', activeAssignment?.id ?? null],
+    queryFn: () => electionResultsAPI.ballot(activeAssignment!.id),
+    enabled: Boolean(activeAssignment),
+  });
+
+  const ballotParties = useMemo(() => ballot.data?.data.parties ?? [], [ballot.data]);
+
+  const resetCapturedFigures = () => {
+    setPartyVotes({});
+    setAccredited('');
+    setValidVotes('');
+    setRejected('');
+    setCast('');
+    setFormError(null);
+  };
 
   const clearPhotos = () => {
     photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
@@ -150,7 +182,50 @@ export const SubmitResult: React.FC = () => {
     return () => window.removeEventListener('sync:action-complete', onSynced);
   }, [queryClient]);
 
-  const canSubmit = Boolean(activeAssignment) && photos.length > 0;
+  const accreditedValue = parseCount(accredited);
+  const validValue = parseCount(validVotes);
+  const rejectedValue = parseCount(rejected);
+  const castValue = parseCount(cast);
+
+  const partySum = useMemo(
+    () => ballotParties.reduce((total, party) => total + (parseCount(partyVotes[party.id] ?? '') ?? 0), 0),
+    [ballotParties, partyVotes],
+  );
+
+  const totalsComplete =
+    accreditedValue !== null && validValue !== null && rejectedValue !== null && castValue !== null;
+  const allPartiesEntered = ballotParties.length > 0 && ballotParties.every((p) => parseCount(partyVotes[p.id] ?? '') !== null);
+
+  const totalsError = useMemo(() => {
+    if (!totalsComplete) return null;
+    if (castValue !== validValue! + rejectedValue!) {
+      return 'Total votes cast must equal total valid votes plus rejected ballots.';
+    }
+    if (castValue! > accreditedValue!) {
+      return 'Total votes cast cannot exceed the accredited voters.';
+    }
+    return null;
+  }, [totalsComplete, accreditedValue, validValue, rejectedValue, castValue]);
+
+  const partySumError = useMemo(() => {
+    if (!allPartiesEntered || validValue === null) return null;
+    if (partySum !== validValue) {
+      return `Party votes add up to ${partySum.toLocaleString()} but total valid votes is ${validValue.toLocaleString()}.`;
+    }
+    return null;
+  }, [allPartiesEntered, partySum, validValue]);
+
+  const canSubmit =
+    Boolean(activeAssignment) &&
+    photos.length > 0 &&
+    ballotParties.length > 0 &&
+    totalsComplete &&
+    allPartiesEntered &&
+    !totalsError &&
+    !partySumError;
+
+  const buildPartyVotes = () =>
+    ballotParties.map((party) => ({ party_id: party.id, votes: parseCount(partyVotes[party.id] ?? '') ?? 0 }));
 
   const submit = useMutation({
     mutationFn: async (submission: { payload: Record<string, unknown>; form: FormData }) => {
@@ -179,6 +254,7 @@ export const SubmitResult: React.FC = () => {
       }
       setFormError(null);
       clearPhotos();
+      resetCapturedFigures();
       queryClient.invalidateQueries({ queryKey: ['election-results', 'mine'] });
     },
     onError: (err) => setFormError(extractError(err)),
@@ -188,9 +264,15 @@ export const SubmitResult: React.FC = () => {
     if (!activeAssignment || !canSubmit) return;
     setFormError(null);
 
+    const partyVoteRows = buildPartyVotes();
     const payload: Record<string, unknown> = {
       assignment_id: String(activeAssignment.id),
       captured_at: new Date().toISOString(),
+      accredited_voters: String(accreditedValue),
+      total_valid_votes: String(validValue),
+      rejected_ballots: String(rejectedValue),
+      total_votes_cast: String(castValue),
+      party_votes: partyVoteRows,
       photos: photos.map(({ file }) => file),
     };
 
@@ -198,6 +280,11 @@ export const SubmitResult: React.FC = () => {
     Object.entries(payload).forEach(([key, value]) => {
       if (key === 'photos' && Array.isArray(value)) {
         value.forEach((photo) => form.append('photos[]', photo as Blob, (photo as File).name));
+      } else if (key === 'party_votes' && Array.isArray(value)) {
+        value.forEach((row, index) => {
+          form.append(`party_votes[${index}][party_id]`, String(row.party_id));
+          form.append(`party_votes[${index}][votes]`, String(row.votes));
+        });
       } else form.append(key, String(value));
     });
     submit.mutate({ payload, form });
@@ -208,10 +295,12 @@ export const SubmitResult: React.FC = () => {
     activeAssignment?.election_schedule?.election?.name ||
     'Assigned election';
 
+  const showValidation = totalsComplete && allPartiesEntered;
+
   return (
     <ObserverLayout
       title="Submit Polling Unit Result"
-      subtitle="EC08 SUMMARY SHEET UPLOAD"
+      subtitle="EC08 SUMMARY SHEET"
       backTo="/dashboard"
       onRefresh={() => {
         void refresh();
@@ -228,7 +317,7 @@ export const SubmitResult: React.FC = () => {
                 Result for {lastSubmitted.polling_unit?.name ?? 'your assigned polling unit'} uploaded successfully.
               </p>
               <p className="font-medium text-emerald-400">
-                Your state administrator will verify the EC08 sheet and record the summary totals.
+                Your state administrator will compare your figures with the EC08 photo and verify the result.
               </p>
             </div>
           </Alert>
@@ -257,7 +346,7 @@ export const SubmitResult: React.FC = () => {
                   <span className="flex h-5 w-5 items-center justify-center rounded-full bg-blue-600/20 text-xs font-bold text-blue-400">1</span>
                   Assigned Polling Unit
                 </h2>
-                <span className="text-[11px] text-slate-500">Step 1 of 2</span>
+                <span className="text-[11px] text-slate-500">Step 1 of 4</span>
               </div>
 
               {eligibleAssignments.length > 1 && (
@@ -271,6 +360,7 @@ export const SubmitResult: React.FC = () => {
                     onChange={(e) => {
                       selectAssignment(Number(e.target.value));
                       clearPhotos();
+                      resetCapturedFigures();
                     }}
                     className="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3.5 py-2.5 text-sm text-white focus:border-blue-500 focus:outline-none"
                   >
@@ -307,14 +397,140 @@ export const SubmitResult: React.FC = () => {
               <div className="flex items-center justify-between">
                 <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-blue-400">
                   <span className="flex h-5 w-5 items-center justify-center rounded-full bg-blue-600/20 text-xs font-bold text-blue-400">2</span>
-                  EC08 Summary Sheet
+                  EC08 Summary Totals
                 </h2>
-                <span className="text-[11px] text-slate-500">Step 2 of 2</span>
+                <span className="text-[11px] text-slate-500">Step 2 of 4</span>
               </div>
 
               <p className="text-xs text-slate-400">
-                Take a clear photo of the completed EC08 form (the polling unit's summary of votes cast). This is the
-                snapshot your state administrator verifies and totals. Attach 1–{MAX_PHOTOS} photos.
+                Copy the summary totals from the top of the EC08 form exactly as recorded by the presiding officer.
+              </p>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="total-accredited" className="text-xs font-semibold text-slate-300">Total accredited voters</label>
+                  <input
+                    id="total-accredited"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={accredited}
+                    onChange={(e) => setAccredited(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3.5 py-2.5 text-sm text-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="total-valid" className="text-xs font-semibold text-slate-300">Total valid votes</label>
+                  <input
+                    id="total-valid"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={validVotes}
+                    onChange={(e) => setValidVotes(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3.5 py-2.5 text-sm text-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="total-rejected" className="text-xs font-semibold text-slate-300">Rejected ballots</label>
+                  <input
+                    id="total-rejected"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={rejected}
+                    onChange={(e) => setRejected(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3.5 py-2.5 text-sm text-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="total-cast" className="text-xs font-semibold text-slate-300">Total votes cast</label>
+                  <input
+                    id="total-cast"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={cast}
+                    onChange={(e) => setCast(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3.5 py-2.5 text-sm text-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {totalsError && <p className="text-xs text-amber-300">{totalsError}</p>}
+            </section>
+
+            <section className="flex flex-col gap-4 rounded-2xl border border-slate-800 bg-slate-900/50 p-5 shadow-sm">
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-blue-400">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-blue-600/20 text-xs font-bold text-blue-400">3</span>
+                  Party Results
+                </h2>
+                <span className="text-[11px] text-slate-500">Step 3 of 4</span>
+              </div>
+
+              {ballot.isLoading && <p className="text-xs text-slate-400">Loading the parties on this ballot…</p>}
+
+              {!ballot.isLoading && ballotParties.length === 0 && (
+                <Alert variant="warning" title="No parties configured">
+                  No parties are configured for this election yet. Contact your administrator before submitting.
+                </Alert>
+              )}
+
+              {ballotParties.length > 0 && (
+                <>
+                  <p className="text-xs text-slate-400">
+                    Enter each party’s votes from the EC08 sheet. The counts must add up to the total valid votes.
+                  </p>
+                  <ul className="flex flex-col gap-2.5">
+                    {ballotParties.map((party) => (
+                      <li key={party.id} className="flex items-center gap-3">
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <span className="flex h-8 w-12 shrink-0 items-center justify-center rounded-lg bg-slate-800 font-mono text-[11px] font-bold text-blue-300">
+                            {party.short_code}
+                          </span>
+                          <span className="truncate text-xs text-slate-300">{party.name}</span>
+                        </div>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          aria-label={`${party.short_code} votes`}
+                          value={partyVotes[party.id] ?? ''}
+                          onChange={(e) => setPartyVotes((current) => ({ ...current, [party.id]: e.target.value }))}
+                          className="w-28 shrink-0 rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-right text-sm text-white focus:border-blue-500 focus:outline-none"
+                        />
+                      </li>
+                    ))}
+                  </ul>
+
+                  <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/50 px-3.5 py-2.5 text-xs">
+                    <span className="flex items-center gap-1.5 text-slate-400">
+                      <Users size={13} /> Party total
+                    </span>
+                    <span className={`font-semibold ${partySumError ? 'text-amber-300' : 'text-emerald-400'}`}>
+                      {partySum.toLocaleString()}
+                      {validValue !== null && <span className="text-slate-500"> / {validValue.toLocaleString()}</span>}
+                    </span>
+                  </div>
+
+                  {partySumError && <p className="text-xs text-amber-300">{partySumError}</p>}
+                </>
+              )}
+            </section>
+
+            <section className="flex flex-col gap-4 rounded-2xl border border-slate-800 bg-slate-900/50 p-5 shadow-sm">
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-blue-400">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-blue-600/20 text-xs font-bold text-blue-400">4</span>
+                  EC08 Summary Sheet Photo
+                </h2>
+                <span className="text-[11px] text-slate-500">Step 4 of 4</span>
+              </div>
+
+              <p className="text-xs text-slate-400">
+                Take a clear photo of the completed EC08 form. This is the evidence your state administrator compares
+                against your figures. Attach 1–{MAX_PHOTOS} photos.
               </p>
 
               {photos.length < MAX_PHOTOS && (
@@ -382,6 +598,12 @@ export const SubmitResult: React.FC = () => {
             </section>
 
             {formError && <Alert variant="error" title="Submission Error">{formError}</Alert>}
+
+            {showValidation && canSubmit && (
+              <Alert variant="success" title="Ready to submit">
+                All four totals, {ballotParties.length} party{ballotParties.length === 1 ? '' : 's'} and evidence are complete.
+              </Alert>
+            )}
 
             <Button
               onClick={handleSubmit}

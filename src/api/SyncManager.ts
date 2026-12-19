@@ -149,6 +149,19 @@ class SyncManager {
                                     formData.append('photos[]', photo, filename);
                                 }
                             });
+                        } else if (key === 'party_votes' && Array.isArray(value)) {
+                            // Flatten to party_votes[i][party_id] / party_votes[i][votes] for Laravel.
+                            value.forEach((row: unknown, index: number) => {
+                                if (row && typeof row === 'object') {
+                                    const vote = row as { party_id?: unknown; votes?: unknown };
+                                    if (vote.party_id !== undefined && vote.party_id !== null) {
+                                        formData.append(`party_votes[${index}][party_id]`, String(vote.party_id));
+                                    }
+                                    if (vote.votes !== undefined && vote.votes !== null) {
+                                        formData.append(`party_votes[${index}][votes]`, String(vote.votes));
+                                    }
+                                }
+                            });
                         } else if (value instanceof Blob) {
                             formData.append(key, value);
                         } else if (value !== undefined && value !== null) {

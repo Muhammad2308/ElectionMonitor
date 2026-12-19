@@ -33,7 +33,22 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+        cleanupOutdatedCaches: true,
         runtimeCaching: [
+          {
+            // Always fetch fresh HTML for page navigations so a new deploy is
+            // picked up immediately instead of the stale cached shell. Falls
+            // back to the cached HTML when the network is unavailable.
+            urlPattern: ({ request }: { request: Request }) => request.mode === 'navigate',
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'html-navigation',
+              networkTimeoutSeconds: 4,
+              expiration: {
+                maxEntries: 10,
+              },
+            },
+          },
           {
             // Google Fonts stylesheets
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

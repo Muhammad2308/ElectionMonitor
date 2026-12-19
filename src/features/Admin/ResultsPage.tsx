@@ -14,6 +14,7 @@ import {
   Search,
   ThumbsDown,
   ThumbsUp,
+  Vote,
   X,
 } from 'lucide-react';
 import AdminLayout from '../../components/Layout/AdminLayout';
@@ -114,36 +115,13 @@ interface VerifyModalProps {
 
 const VerifyModal: React.FC<VerifyModalProps> = ({ result, onClose }) => {
   const queryClient = useQueryClient();
-  const [accredited, setAccredited] = useState(result.totals.accredited_voters !== null ? String(result.totals.accredited_voters) : '');
-  const [valid, setValid] = useState(result.totals.total_valid_votes !== null ? String(result.totals.total_valid_votes) : '');
-  const [rejected, setRejected] = useState(result.totals.rejected_ballots !== null ? String(result.totals.rejected_ballots) : '');
-  const [cast, setCast] = useState(result.totals.total_votes_cast !== null ? String(result.totals.total_votes_cast) : '');
-  const [note, setNote] = useState(result.review_note ?? '');
+  const [note, setNote] = useState('');
   const [rejecting, setRejecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const toNumber = (value: string): number | null => {
-    if (value.trim() === '') return null;
-    const n = Number(value);
-    return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : null;
-  };
-
   const confirmVerify = () => {
     setError(null);
-    const validN = toNumber(valid);
-    const rejectedN = toNumber(rejected);
-    const castN = toNumber(cast);
-    if (validN === null || rejectedN === null || castN === null) {
-      setError('Total valid votes, rejected ballots and total votes cast are required.');
-      return;
-    }
-    verify.mutate({
-      accredited_voters: toNumber(accredited),
-      total_valid_votes: validN,
-      rejected_ballots: rejectedN,
-      total_votes_cast: castN,
-      review_note: note.trim() || undefined,
-    });
+    verify.mutate({ review_note: note.trim() || undefined });
   };
 
   const confirmReject = () => {
@@ -175,8 +153,16 @@ const VerifyModal: React.FC<VerifyModalProps> = ({ result, onClose }) => {
 
   const busy = verify.isPending || reject.isPending;
 
-  const inputClass =
-    'w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950/70 dark:text-white';
+  const totals = result.totals;
+  const partyVotes = result.party_votes ?? [];
+  const partySum = partyVotes.reduce((sum, vote) => sum + vote.votes, 0);
+
+  const figure = (label: string, value: number | null | undefined) => (
+    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+      <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{label}</span>
+      <span className="mt-0.5 block font-mono text-lg font-bold text-slate-900 dark:text-white">{fmt(value)}</span>
+    </div>
+  );
 
   return (
     <div className="fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
@@ -225,26 +211,50 @@ const VerifyModal: React.FC<VerifyModalProps> = ({ result, onClose }) => {
 
           <section className="flex flex-col gap-3">
             <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              <BarChart3 size={14} /> Summary totals from the EC08 sheet
+              <BarChart3 size={14} /> EC08 summary totals (entered by the observer)
             </h3>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <label className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Accredited voters</span>
-                <input type="number" min={0} value={accredited} onChange={(e) => setAccredited(e.target.value)} className={inputClass} placeholder="0" />
-              </label>
-              <label className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total valid votes</span>
-                <input type="number" min={0} value={valid} onChange={(e) => setValid(e.target.value)} className={inputClass} placeholder="0" />
-              </label>
-              <label className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Rejected ballots</span>
-                <input type="number" min={0} value={rejected} onChange={(e) => setRejected(e.target.value)} className={inputClass} placeholder="0" />
-              </label>
-              <label className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total votes cast</span>
-                <input type="number" min={0} value={cast} onChange={(e) => setCast(e.target.value)} className={inputClass} placeholder="0" />
-              </label>
+              {figure('Accredited voters', totals.accredited_voters)}
+              {figure('Total valid votes', totals.total_valid_votes)}
+              {figure('Rejected ballots', totals.rejected_ballots)}
+              {figure('Total votes cast', totals.total_votes_cast)}
             </div>
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <h3 className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <span className="flex items-center gap-1.5">
+                <Vote size={14} /> Party results
+              </span>
+              <span className="font-mono text-[10px] normal-case text-slate-500">
+                Σ {partySum.toLocaleString()}
+              </span>
+            </h3>
+            {partyVotes.length === 0 ? (
+              <p className="text-xs text-slate-500">No party breakdown recorded.</p>
+            ) : (
+              <ul className="flex flex-col divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+                {partyVotes.map((vote) => (
+                  <li key={vote.party_id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="flex h-6 w-11 shrink-0 items-center justify-center rounded-md bg-slate-100 font-mono text-[10px] font-bold text-blue-600 dark:bg-slate-800 dark:text-blue-400">
+                        {vote.short_code}
+                      </span>
+                      <span className="truncate text-xs text-slate-700 dark:text-slate-300">{vote.name}</span>
+                    </span>
+                    <span className="font-mono text-sm font-semibold text-slate-900 dark:text-white">{vote.votes.toLocaleString()}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {totals.total_valid_votes !== null && partySum !== totals.total_valid_votes && (
+              <p className="flex items-center gap-1.5 text-[11px] text-amber-600 dark:text-amber-400">
+                <AlertTriangle size={13} /> Party votes (Σ {partySum.toLocaleString()}) do not match the recorded total valid votes ({totals.total_valid_votes.toLocaleString()}).
+              </p>
+            )}
+          </section>
+
+          <section className="flex flex-col gap-3">
             <label className="flex flex-col gap-1.5">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Review note (optional for verify · required to reject)</span>
               <textarea
@@ -289,7 +299,7 @@ const VerifyModal: React.FC<VerifyModalProps> = ({ result, onClose }) => {
                 <ThumbsDown size={15} /> Reject
               </button>
               <Button type="button" variant="primary" onClick={confirmVerify} disabled={busy} isLoading={verify.isPending} className="min-w-40">
-                <ThumbsUp size={15} /> Verify &amp; record totals
+                <ThumbsUp size={15} /> Verify result
               </Button>
             </div>
           )}
@@ -339,6 +349,7 @@ export const ResultsPage: React.FC = () => {
   const meta = results.data?.meta;
   const totals = meta?.totals ?? { accredited_voters: 0, total_valid_votes: 0, rejected_ballots: 0, total_votes_cast: 0 };
   const counts = meta?.counts ?? { total: 0, pending: 0, verified: 0, rejected: 0 };
+  const partyTotals = meta?.party_totals ?? [];
 
   const summaryCards: { label: string; value: number; accent: string }[] = [
     { label: 'Total votes cast', value: totals.total_votes_cast, accent: 'text-blue-600 dark:text-blue-400' },
@@ -374,6 +385,28 @@ export const ResultsPage: React.FC = () => {
         <p className="-mt-3 text-[11px] text-slate-500">
           Accumulated from {counts.verified} verified polling unit{counts.verified === 1 ? '' : 's'} in your scope.
         </p>
+
+        {/* Party tally (verified results only) */}
+        {partyTotals.length > 0 && (
+          <section className="flex flex-col gap-2">
+            <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <Vote size={14} /> Party votes (verified)
+            </h2>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {partyTotals.map((party) => (
+                <div key={party.party_id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/50">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex h-6 w-11 items-center justify-center rounded-md bg-slate-100 font-mono text-[10px] font-bold text-blue-600 dark:bg-slate-800 dark:text-blue-400">
+                      {party.short_code}
+                    </span>
+                  </div>
+                  <p className="mt-2 truncate text-[11px] text-slate-500 dark:text-slate-400">{party.name}</p>
+                  <p className="font-mono text-xl font-bold text-slate-900 dark:text-white">{party.votes.toLocaleString()}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Tabs + search */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

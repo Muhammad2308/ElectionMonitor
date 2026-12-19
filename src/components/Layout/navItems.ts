@@ -13,6 +13,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   BarChart3,
+  Vote,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -62,6 +63,14 @@ export const superAdminNavItems: NavItem[] = [
     href: '/admin/elections',
     badge: 'LIVE',
     badgeVariant: 'purple',
+  },
+  {
+    id: 'election-ballots',
+    label: 'Election Ballots',
+    shortLabel: 'Ballots',
+    subtitle: 'Parties per schedule',
+    icon: Vote,
+    href: '/admin/election-ballots',
   },
   {
     id: 'tenants-campaigns',
