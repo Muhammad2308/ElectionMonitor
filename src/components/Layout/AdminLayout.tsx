@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Header from './Header';
 import MobileTopBar from './MobileTopBar';
@@ -38,6 +39,26 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
   const user = useAuthStore((state) => state.user);
   const role = user?.role ?? user?.role_type;
   const isSuperAdmin = role === 'cybernet_superadmin';
+  const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [lastPath, setLastPath] = useState(location.pathname);
+
+  // Close the mobile drawer whenever the route changes (adjust state during render).
+  if (lastPath !== location.pathname) {
+    setLastPath(location.pathname);
+    setMenuOpen(false);
+  }
+
+  // Close the mobile drawer on Escape.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [menuOpen]);
+
   return (
     <>
       {isSuperAdmin && <style>{`
@@ -56,15 +77,15 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
         {isSuperAdmin && <BackgroundOrbs />}
         <AdminIncidentNotifier />
         
-        {/* Sidebar — desktop only */}
-        <Sidebar />
+        {/* Sidebar — static on desktop, off-canvas drawer on mobile */}
+        <Sidebar mobileOpen={menuOpen} onClose={() => setMenuOpen(false)} />
 
         {/* Main Content Area */}
         <div className="flex flex-1 flex-col overflow-hidden relative">
           {/* Header — desktop only */}
           <Header />
           {/* Top bar — mobile/tablet only */}
-          <MobileTopBar />
+          <MobileTopBar menuOpen={menuOpen} onMenuClick={() => setMenuOpen((open) => !open)} />
 
           {/* Main Content */}
           <main

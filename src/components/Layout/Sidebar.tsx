@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { LogOut, Radio } from 'lucide-react';
+import { LogOut, Radio, X } from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
 import { geographyAPI } from '../../features/PollingUnits/api';
 import { stateAdminNavItems, superAdminNavItems } from './navItems';
@@ -13,7 +13,14 @@ const badgeColors: Record<string, string> = {
   danger: 'bg-rose-500/20 text-rose-400 border-rose-500/30 font-mono shadow-[0_0_10px_rgba(244,63,94,0.3)]',
 };
 
-const Sidebar: React.FC = () => {
+interface SidebarProps {
+  /** Whether the off-canvas drawer is open on mobile/tablet. */
+  mobileOpen?: boolean;
+  /** Called when the drawer should close (backdrop, close button, or navigation). */
+  onClose?: () => void;
+}
+
+const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onClose }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
@@ -40,14 +47,25 @@ const Sidebar: React.FC = () => {
     .toUpperCase();
 
   return (
-    <aside
-      className={`relative z-20 hidden shrink-0 flex-col overflow-hidden border-r lg:flex ${
-        isSuperAdmin
-          ? 'border-slate-800/60 bg-slate-950/70 shadow-2xl backdrop-blur-2xl'
-          : 'state-admin-sidebar border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950'
-      }`}
-      style={{ width: isSuperAdmin ? '310px' : '256px' }}
-    >
+    <>
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-[45] bg-slate-950/60 backdrop-blur-sm lg:hidden"
+          aria-hidden="true"
+          onClick={onClose}
+        />
+      )}
+      <aside
+        id="admin-sidebar"
+        className={`fixed inset-y-0 left-0 z-50 flex h-full shrink-0 flex-col overflow-hidden border-r transition-transform duration-300 ease-out lg:inset-y-auto lg:relative lg:z-20 lg:translate-x-0 ${
+          mobileOpen ? 'translate-x-0' : '-translate-x-full'
+        } ${
+          isSuperAdmin
+            ? 'border-slate-800/60 bg-slate-950/70 shadow-2xl backdrop-blur-2xl'
+            : 'state-admin-sidebar border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950'
+        }`}
+        style={{ width: isSuperAdmin ? '310px' : '256px', maxWidth: '85vw' }}
+      >
       {/* Logo & Platform Scope Section */}
       <div className={`border-b p-5 ${isSuperAdmin ? 'border-slate-800/60' : 'border-slate-200 dark:border-slate-800'}`}>
         <div className="flex items-center gap-3.5">
@@ -62,6 +80,14 @@ const Sidebar: React.FC = () => {
               {isSuperAdmin ? 'SOVEREIGN PLATFORM' : 'State operations'}
             </p>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close navigation menu"
+            className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white lg:hidden"
+          >
+            <X size={20} aria-hidden="true" />
+          </button>
         </div>
 
         {!isSuperAdmin && user?.state_name && (
@@ -92,6 +118,7 @@ const Sidebar: React.FC = () => {
             <Link
               key={item.id}
               to={item.href}
+              onClick={onClose}
               aria-current={active ? 'page' : undefined}
               className={`group mb-1 flex min-h-11 cursor-pointer items-center justify-between rounded-lg border px-3 py-2.5 transition-colors ${
                 isSuperAdmin
@@ -184,6 +211,7 @@ const Sidebar: React.FC = () => {
         </div>
       </div>
     </aside>
+    </>
   );
 };
 
