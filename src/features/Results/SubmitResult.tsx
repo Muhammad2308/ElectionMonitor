@@ -471,7 +471,14 @@ export const SubmitResult: React.FC = () => {
 
               {ballot.isLoading && <p className="text-xs text-slate-400">Loading the parties on this ballot…</p>}
 
-              {!ballot.isLoading && ballotParties.length === 0 && (
+              {!ballot.isLoading && ballot.isError && (
+                <Alert variant="error" title="Could not load the parties">
+                  The result service did not return the party list for this election. Check your connection and try again;
+                  if it persists, contact your administrator.
+                </Alert>
+              )}
+
+              {!ballot.isLoading && !ballot.isError && ballotParties.length === 0 && (
                 <Alert variant="warning" title="No parties configured">
                   No parties are configured for this election yet. Contact your administrator before submitting.
                 </Alert>
