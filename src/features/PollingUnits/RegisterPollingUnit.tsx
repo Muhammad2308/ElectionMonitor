@@ -28,6 +28,7 @@ import { db, type ObserverAssignment, type QueuedAction } from '../../storage/db
 import { syncManager } from '../../api/SyncManager';
 import { useSyncStore } from '../../store/useSyncStore';
 import { useMyAssignment } from '../Assignments/useMyAssignment';
+import { compressImage } from '../../utils/imageCompression';
 import {
   pollingUnitSubmissionsAPI,
   type PollingUnitSubmission,
@@ -35,6 +36,7 @@ import {
 
 const MAX_PHOTOS = 3;
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+const MAX_SOURCE_BYTES = 30 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
 const DEFAULT_NIGERIA_CENTER: [number, number] = [9.082, 8.6753];
 
@@ -239,20 +241,26 @@ export const RegisterPollingUnit: React.FC = () => {
     setPhotos([]);
   };
 
-  const addPhotos = (files: FileList | null) => {
+  const addPhotos = async (files: File[] | null) => {
     if (!files) return;
     setPhotoError(null);
     const accepted: PendingPhoto[] = [];
-    for (const file of Array.from(files)) {
+    for (const file of files) {
       if (!PHOTO_TYPES.includes(file.type) && !file.type.startsWith('image/')) {
         setPhotoError('Photos must be JPEG, PNG, JPG or WebP.');
         continue;
       }
-      if (file.size > MAX_PHOTO_BYTES) {
+      if (file.size > MAX_SOURCE_BYTES) {
+        setPhotoError('Each photo must be 30 MB or smaller.');
+        continue;
+      }
+      // Downscale on the device so full-resolution camera photos still fit the server upload limits.
+      const photo = await compressImage(file);
+      if (photo.size > MAX_PHOTO_BYTES) {
         setPhotoError('Each photo must be 10 MB or smaller.');
         continue;
       }
-      accepted.push({ file, previewUrl: URL.createObjectURL(file) });
+      accepted.push({ file: photo, previewUrl: URL.createObjectURL(photo) });
     }
     const room = MAX_PHOTOS - photos.length;
     if (accepted.length > room) {
@@ -854,8 +862,9 @@ export const RegisterPollingUnit: React.FC = () => {
                     multiple
                     className="sr-only"
                     onChange={(e) => {
-                      addPhotos(e.target.files);
+                      const selected = e.target.files ? Array.from(e.target.files) : null;
                       e.target.value = '';
+                      void addPhotos(selected);
                     }}
                   />
                 </label>

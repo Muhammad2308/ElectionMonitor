@@ -8,6 +8,7 @@ import { ObserverLayout } from '../../components/Observer/ObserverLayout';
 import { syncManager } from '../../api/SyncManager';
 import { db, type Incident } from '../../storage/db';
 import { useAuthStore } from '../../store/useAuthStore';
+import { compressImage } from '../../utils/imageCompression';
 
 type MediaType = 'image' | 'audio' | 'video';
 type Attachment = { type: MediaType; file: File };
@@ -15,6 +16,7 @@ type IncidentCategory = { id: number; name: string };
 type GeolocationPoint = { latitude: number; longitude: number; accuracy: number; capturedAt: string };
 
 const MAX_MEDIA_BYTES = 20 * 1024 * 1024;
+const MAX_SOURCE_MEDIA_BYTES = 30 * 1024 * 1024;
 const MAX_RECORDING_SECONDS = 30;
 
 function errorMessage(error: unknown): string {
@@ -299,18 +301,24 @@ export const ElectionMonitoring: React.FC<{ embedded?: boolean }> = ({ embedded 
     }
   };
 
-  const attachImage = (file?: File) => {
+  const attachImage = async (file?: File) => {
     setMediaError('');
     if (!file) return;
     if (file.size === 0) {
       setMediaError('The selected image file is empty. Choose a valid image.');
       return;
     }
-    if (file.size > MAX_MEDIA_BYTES) {
+    if (file.size > MAX_SOURCE_MEDIA_BYTES) {
+      setMediaError('Choose an image smaller than 30 MB.');
+      return;
+    }
+    // Downscale on the device so full-resolution camera photos still fit the server upload limits.
+    const image = await compressImage(file);
+    if (image.size > MAX_MEDIA_BYTES) {
       setMediaError('Choose an image smaller than 20 MB.');
       return;
     }
-    setAttachments((existing) => [...existing.filter((item) => item.type !== 'image'), { type: 'image', file }]);
+    setAttachments((existing) => [...existing.filter((item) => item.type !== 'image'), { type: 'image', file: image }]);
   };
 
   const uploadPendingMedia = async (id: string) => {
@@ -568,7 +576,7 @@ export const ElectionMonitoring: React.FC<{ embedded?: boolean }> = ({ embedded 
                 </button>
                 <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-700 px-4 py-3 text-sm font-semibold hover:border-blue-400">
                   <Camera size={17} /> Upload image
-                  <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => { attachImage(event.target.files?.[0]); event.target.value = ''; }} />
+                  <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => { const selected = event.target.files?.[0]; event.target.value = ''; void attachImage(selected); }} />
                 </label>
               </div>
               {recordingType && <button type="button" onClick={stopRecording} className="mt-3 rounded-lg bg-rose-600 px-3 py-2 text-sm font-bold">Stop recording</button>}
