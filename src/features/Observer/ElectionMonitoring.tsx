@@ -73,6 +73,7 @@ export const ElectionMonitoring: React.FC<{ embedded?: boolean }> = ({ embedded 
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [monitoringSeconds, setMonitoringSeconds] = useState(0);
   const [mediaError, setMediaError] = useState('');
+  const [compressingImage, setCompressingImage] = useState(false);
   const monitoringStartedAt = useRef<number | null>(null);
   const watchId = useRef<number | null>(null);
   const lastLocationSentAt = useRef(0);
@@ -305,20 +306,27 @@ export const ElectionMonitoring: React.FC<{ embedded?: boolean }> = ({ embedded 
     setMediaError('');
     if (!file) return;
     if (file.size === 0) {
-      setMediaError('The selected image file is empty. Choose a valid image.');
+      setMediaError('That image file is empty or unreadable. Please choose another one.');
       return;
     }
     if (file.size > MAX_SOURCE_MEDIA_BYTES) {
-      setMediaError('Choose an image smaller than 30 MB.');
+      setMediaError(`This photo is ${formatFileSize(file.size)} — larger than the 30 MB upload limit. Retake it at a lower resolution or choose a smaller image.`);
       return;
     }
-    // Downscale on the device so full-resolution camera photos still fit the server upload limits.
-    const image = await compressImage(file);
-    if (image.size > MAX_MEDIA_BYTES) {
-      setMediaError('Choose an image smaller than 20 MB.');
-      return;
+    setCompressingImage(true);
+    try {
+      // Downscale on the device so full-resolution camera photos still fit the server upload limits.
+      const image = await compressImage(file);
+      if (image.size > MAX_MEDIA_BYTES) {
+        setMediaError(`This photo could not be compressed enough to upload (still ${formatFileSize(image.size)}). Retake it at a lower resolution and try again.`);
+        return;
+      }
+      setAttachments((existing) => [...existing.filter((item) => item.type !== 'image'), { type: 'image', file: image }]);
+    } catch {
+      setMediaError('This image could not be processed on your device. Please try again or use the camera.');
+    } finally {
+      setCompressingImage(false);
     }
-    setAttachments((existing) => [...existing.filter((item) => item.type !== 'image'), { type: 'image', file: image }]);
   };
 
   const uploadPendingMedia = async (id: string) => {
@@ -564,7 +572,7 @@ export const ElectionMonitoring: React.FC<{ embedded?: boolean }> = ({ embedded 
             </label>
 
             <div>
-              <p className="mb-3 text-sm font-semibold text-slate-300">Evidence · optional · maximum 20 MB each</p>
+              <p className="mb-3 text-sm font-semibold text-slate-300">Evidence · optional · max 20 MB per file · photos are optimised automatically</p>
               <div className="grid gap-3 sm:grid-cols-3">
                 <button type="button" onClick={() => recordingType === 'audio' ? stopRecording() : void startRecording('audio')} disabled={!!recordingType && recordingType !== 'audio'} className="flex items-center justify-center gap-2 rounded-xl border border-slate-700 px-4 py-3 text-sm font-semibold hover:border-blue-400 disabled:opacity-50">
                   {recordingType === 'audio' ? <CircleStop size={17} /> : <Mic size={17} />}
@@ -574,11 +582,23 @@ export const ElectionMonitoring: React.FC<{ embedded?: boolean }> = ({ embedded 
                   {recordingType === 'video' ? <CircleStop size={17} /> : <Video size={17} />}
                   {recordingType === 'video' ? `Stop video recording (${recordingSeconds}s)` : 'Record short video'}
                 </button>
-                <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-700 px-4 py-3 text-sm font-semibold hover:border-blue-400">
-                  <Camera size={17} /> Upload image
-                  <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => { const selected = event.target.files?.[0]; event.target.value = ''; void attachImage(selected); }} />
+                <label className={`flex items-center justify-center gap-2 rounded-xl border border-slate-700 px-4 py-3 text-sm font-semibold ${compressingImage ? 'cursor-wait opacity-60' : 'cursor-pointer hover:border-blue-400'}`}>
+                  {compressingImage ? <LoaderCircle size={17} className="animate-spin" /> : <Camera size={17} />}
+                  {compressingImage ? 'Compressing image…' : 'Upload image'}
+                  <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={compressingImage} onChange={(event) => { const selected = event.target.files?.[0]; event.target.value = ''; void attachImage(selected); }} />
                 </label>
               </div>
+              {compressingImage && (
+                <div className="mt-3" role="status" aria-live="polite">
+                  <p className="flex items-center gap-2 text-xs text-blue-200">
+                    <LoaderCircle size={14} className="animate-spin" />
+                    Optimising your photo for upload — large images can take a few seconds…
+                  </p>
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div className="h-full w-1/3 animate-pulse rounded-full bg-blue-500" />
+                  </div>
+                </div>
+              )}
               {recordingType && <button type="button" onClick={stopRecording} className="mt-3 rounded-lg bg-rose-600 px-3 py-2 text-sm font-bold">Stop recording</button>}
               {mediaError && <p role="alert" className="mt-3 text-sm text-rose-300">{mediaError}</p>}
               {attachments.length > 0 && (
