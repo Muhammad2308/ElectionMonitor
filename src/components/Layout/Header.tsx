@@ -5,6 +5,7 @@ import { GlobalElectionFilter } from './GlobalElectionFilter';
 import { HeaderElectionsBell } from './HeaderElectionsBell';
 import { HeaderInboxBell } from './HeaderInboxBell';
 import { HeaderPlatformBell } from './HeaderPlatformBell';
+import StateSwitcher from './StateSwitcher';
 import { Shield, RefreshCw } from 'lucide-react';
 
 const Header: React.FC = () => {
@@ -80,11 +81,7 @@ const Header: React.FC = () => {
         </p>
       </div>
       <div className="flex items-center gap-3">
-        {user?.state_name && (
-          <span className="rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
-            {user.state_name}
-          </span>
-        )}
+        <StateSwitcher />
         <ThemeToggle compact />
         <HeaderElectionsBell />
         <HeaderInboxBell />

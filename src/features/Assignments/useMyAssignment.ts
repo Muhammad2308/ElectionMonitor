@@ -24,12 +24,18 @@ interface AssignmentQueryResult {
 
 const selectionKey = (userId: number) => `observer-active-assignment:${userId}`;
 
+// Newest assignment first. Uses created_at (when the admin assigned the PU),
+// falling back to the local cache timestamp and then the election date.
+const byNewestAssignment = (a: ObserverAssignment, b: ObserverAssignment): number => {
+  const aAssigned = a.created_at ?? a.cached_at ?? '';
+  const bAssigned = b.created_at ?? b.cached_at ?? '';
+  const assignedOrder = bAssigned.localeCompare(aAssigned);
+  return assignedOrder || b.election_date.localeCompare(a.election_date);
+};
+
 async function loadCachedAssignments(userId: number): Promise<ObserverAssignment[]> {
   const rows = await db.assignments.where('user_id').equals(userId).toArray();
-  return rows.sort((a, b) => {
-    const dateOrder = b.election_date.localeCompare(a.election_date);
-    return dateOrder || b.cached_at.localeCompare(a.cached_at);
-  });
+  return rows.sort(byNewestAssignment);
 }
 
 async function fetchAssignments(userId: number): Promise<AssignmentQueryResult> {
@@ -57,11 +63,13 @@ async function fetchAssignments(userId: number): Promise<AssignmentQueryResult> 
       throw new Error('The assignment service returned an invalid response.');
     }
 
-    const assignments: ObserverAssignment[] = response.data.map((assignment) => ({
-      ...assignment,
-      user_id: assignment.user_id ?? assignment.observer_id ?? userId,
-      cached_at: new Date().toISOString(),
-    }));
+    const assignments: ObserverAssignment[] = response.data
+      .map((assignment) => ({
+        ...assignment,
+        user_id: assignment.user_id ?? assignment.observer_id ?? userId,
+        cached_at: new Date().toISOString(),
+      }))
+      .sort(byNewestAssignment);
 
     await db.transaction('rw', db.assignments, async () => {
       const cached = await db.assignments.where('user_id').equals(userId).toArray();

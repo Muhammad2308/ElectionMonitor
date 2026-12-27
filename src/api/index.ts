@@ -1,5 +1,6 @@
 import axios, { type AxiosRequestConfig } from 'axios';
 import { getDeviceId } from '../utils/deviceIdentity';
+import { useActiveStateStore } from '../store/useActiveStateStore';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:8000' : 'https://elect-monitor.cybernetsystems.ng');
 
@@ -34,6 +35,14 @@ client.interceptors.request.use((config) => {
         config.headers.Authorization = `Bearer ${token}`;
     }
     config.headers['X-Device-ID'] = getDeviceId();
+
+    // Multi-state administrators: tell the backend which state they are
+    // operating as. Re-validated server-side against their grants.
+    const activeStateId = useActiveStateStore.getState().activeStateId;
+    if (activeStateId !== null) {
+        config.headers['X-Active-State'] = String(activeStateId);
+    }
+
     return config;
 });
 

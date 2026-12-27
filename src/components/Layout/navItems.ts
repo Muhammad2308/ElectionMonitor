@@ -31,6 +31,7 @@ export interface NavItem {
 // ── State Admin / Tactical Situation Room Navigation (Untouched) ──────
 export const stateAdminNavItems: NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', shortLabel: 'Home', icon: LayoutDashboard, href: '/admin/dashboard' },
+  { id: 'elections', label: 'Elections & Schedules', shortLabel: 'Elections', icon: Vote, href: '/admin/elections' },
   { id: 'incidents', label: 'Incidents', shortLabel: 'Incidents', icon: AlertTriangle, href: '/admin/incidents' },
   { id: 'assignments', label: 'Assignments', shortLabel: 'Assignments', icon: ClipboardList, href: '/admin/assignments' },
   { id: 'users', label: 'Observers & Users', shortLabel: 'Users', icon: Users, href: '/admin/users' },

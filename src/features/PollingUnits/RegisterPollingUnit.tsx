@@ -95,11 +95,11 @@ const MapClickHandler: React.FC<{ onLocationSelect: (lat: number, lng: number) =
   return null;
 };
 
-const MapCenterController: React.FC<{ center: [number, number] }> = ({ center }) => {
+const MapCenterController: React.FC<{ lat: number; lng: number; zoom?: number }> = ({ lat, lng, zoom = 14 }) => {
   const map = useMap();
   useEffect(() => {
-    map.flyTo(center, Math.max(map.getZoom(), 14), { duration: 0.8 });
-  }, [center, map]);
+    map.flyTo([lat, lng], Math.max(map.getZoom(), zoom), { duration: 0.8 });
+  }, [lat, lng, zoom, map]);
   return null;
 };
 
@@ -323,20 +323,37 @@ export const RegisterPollingUnit: React.FC = () => {
     parsedLng >= -180 &&
     parsedLng <= 180;
 
-  const currentMapCenter: [number, number] = hasValidCoords
-    ? [parsedLat, parsedLng]
-    : activeAssignment?.polling_unit.latitude != null && activeAssignment?.polling_unit.longitude != null
-      ? [Number(activeAssignment.polling_unit.latitude), Number(activeAssignment.polling_unit.longitude)]
-      : DEFAULT_NIGERIA_CENTER;
-
   // INEC baseline (registered) vs the observer's captured point.
   const inecLat = activeAssignment?.polling_unit.latitude != null ? Number(activeAssignment.polling_unit.latitude) : null;
   const inecLng = activeAssignment?.polling_unit.longitude != null ? Number(activeAssignment.polling_unit.longitude) : null;
   const inecPoint: [number, number] | null = inecLat !== null && inecLng !== null ? [inecLat, inecLng] : null;
   const observerPoint: [number, number] | null = hasValidCoords ? [parsedLat, parsedLng] : null;
 
+  // Centre of the LGA the assigned polling unit belongs to — the default map view.
+  const lgaName = activeAssignment?.polling_unit.ward?.lga?.name ?? null;
+  const rawLgaLat = activeAssignment?.polling_unit.ward?.lga?.latitude;
+  const rawLgaLng = activeAssignment?.polling_unit.ward?.lga?.longitude;
+  const toCoord = (value: number | string | null | undefined): number | null => {
+    if (value === null || value === undefined || value === '') return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  };
+  const lgaLat = toCoord(rawLgaLat);
+  const lgaLng = toCoord(rawLgaLng);
+  const lgaPoint: [number, number] | null = lgaLat !== null && lgaLng !== null ? [lgaLat, lgaLng] : null;
+
+  // Default view: the observer's pin when set, otherwise the assigned LGA centre.
+  const currentMapCenter: [number, number] = observerPoint ?? lgaPoint ?? inecPoint ?? DEFAULT_NIGERIA_CENTER;
+
   const distanceM = inecPoint && observerPoint
     ? calculateDistance(inecPoint[0], inecPoint[1], observerPoint[0], observerPoint[1])
+    : null;
+
+  // Distance from the observer to the centre of the assigned LGA (falls back to the live GPS fix).
+  const observerReferencePoint: [number, number] | null =
+    observerPoint ?? (position ? [position.latitude, position.longitude] : null);
+  const distanceToLgaM = lgaPoint && observerReferencePoint
+    ? calculateDistance(lgaPoint[0], lgaPoint[1], observerReferencePoint[0], observerReferencePoint[1])
     : null;
 
   const fitPoints: [number, number][] = [];
@@ -753,6 +770,44 @@ export const RegisterPollingUnit: React.FC = () => {
                     Both the INEC baseline and your captured coordinates are required to measure the offset.
                   </p>
                 )}
+
+                {/* Distance from the observer to the assigned LGA centre. */}
+                {lgaPoint && distanceToLgaM !== null ? (
+                  <div
+                    className={`flex items-start gap-2 rounded-lg border p-3 text-xs ${
+                      distanceToLgaM <= 10_000
+                        ? 'border-emerald-600/40 bg-emerald-950/20 text-emerald-200'
+                        : distanceToLgaM <= 25_000
+                          ? 'border-amber-600/40 bg-amber-950/25 text-amber-200'
+                          : 'border-red-700/50 bg-red-950/30 text-red-200'
+                    }`}
+                  >
+                    {distanceToLgaM <= 10_000 ? (
+                      <CheckCircle2 size={14} className="mt-0.5 shrink-0" />
+                    ) : (
+                      <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                    )}
+                    <span>
+                      You are{' '}
+                      <strong className="font-mono">{(distanceToLgaM / 1000).toFixed(2)} km</strong>{' '}
+                      from the centre of {lgaName ?? 'your assigned LGA'}.{' '}
+                      {distanceToLgaM <= 10_000
+                        ? 'You are within the assigned LGA.'
+                        : distanceToLgaM <= 25_000
+                          ? 'You are near the edge of the LGA — confirm you are at the correct polling unit.'
+                          : 'You appear to be far outside the assigned LGA — re-check your location before submitting.'}
+                    </span>
+                  </div>
+                ) : lgaPoint ? (
+                  <p className="text-[11px] text-slate-500">
+                    Capture your GPS or drop a pin on the map to measure how far you are from the{' '}
+                    {lgaName ?? 'assigned LGA'} centre.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-slate-500">
+                    No coordinates are on record for the assigned LGA.
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-col gap-2">
@@ -766,7 +821,7 @@ export const RegisterPollingUnit: React.FC = () => {
                 <div className="h-56 w-full rounded-xl overflow-hidden border border-slate-800 relative z-10 bg-slate-950">
                   <MapContainer
                     center={currentMapCenter}
-                    zoom={hasValidCoords ? 14 : inecPoint ? 14 : 6}
+                    zoom={hasValidCoords ? 14 : lgaPoint ? 12 : inecPoint ? 14 : 6}
                     scrollWheelZoom={false}
                     style={{ height: '100%', width: '100%' }}
                   >
@@ -778,14 +833,30 @@ export const RegisterPollingUnit: React.FC = () => {
 
                     {inecPoint && observerPoint ? (
                       <FitBoundsController points={fitPoints} signature={fitSignature} />
-                    ) : (
-                      hasValidCoords && <MapCenterController center={[parsedLat, parsedLng]} />
-                    )}
+                    ) : observerPoint ? (
+                      <MapCenterController lat={observerPoint[0]} lng={observerPoint[1]} zoom={15} />
+                    ) : lgaPoint ? (
+                      <MapCenterController lat={lgaPoint[0]} lng={lgaPoint[1]} zoom={12} />
+                    ) : null}
 
                     {inecPoint && observerPoint && (
                       <Polyline
                         positions={[inecPoint, observerPoint]}
                         pathOptions={{ color: '#94a3b8', weight: 2, dashArray: '4 6' }}
+                      />
+                    )}
+
+                    {lgaPoint && (
+                      <CircleMarker
+                        center={lgaPoint}
+                        radius={8}
+                        pathOptions={{
+                          color: '#2563eb',
+                          fillColor: '#3b82f6',
+                          fillOpacity: 0.2,
+                          weight: 2,
+                          dashArray: '1 6',
+                        }}
                       />
                     )}
 
@@ -819,6 +890,11 @@ export const RegisterPollingUnit: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400">
+                  {lgaPoint && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="h-3 w-3 rounded-full border-2 border-dashed border-blue-500" /> LGA centre
+                    </span>
+                  )}
                   <span className="inline-flex items-center gap-1.5">
                     <span className="h-3 w-3 rounded-full border-2 border-dashed border-green-500" /> INEC registered location
                   </span>

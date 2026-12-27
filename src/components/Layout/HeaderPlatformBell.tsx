@@ -4,7 +4,7 @@ import { Bell, BellRing, Circle, Loader2 } from 'lucide-react';
 import { getRelativeTime } from '../../utils/formatting';
 import { notificationsAPI, type AdminNotificationItem } from '../../features/Admin/api';
 import { useAuthStore } from '../../store/useAuthStore';
-import { enableSoundAlerts, disableSoundAlerts, playAlertTone } from '../../utils/alertSound';
+import { enableSoundAlerts, disableSoundAlerts, isSoundEnabled, playAlertForPriority } from '../../utils/alertSound';
 
 /**
  * Platform (Super Admin) notification bell. Platform accounts have no tenant
@@ -15,14 +15,14 @@ export const HeaderPlatformBell: React.FC = () => {
     const userId = useAuthStore((state) => state.user?.id);
     const queryClient = useQueryClient();
     const [open, setOpen] = useState(false);
-    const [soundOn, setSoundOn] = useState(false);
+    const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
     const ref = useRef<HTMLDivElement>(null);
     const seenIds = useRef<Set<string> | null>(null);
 
     const notifications = useQuery({
         queryKey: ['platform', 'notifications', userId],
         queryFn: () => notificationsAPI.list(),
-        refetchInterval: 60_000,
+        refetchInterval: 15_000,
         enabled: userId !== undefined,
     });
 
@@ -53,7 +53,7 @@ export const HeaderPlatformBell: React.FC = () => {
         const hasFresh = list.some((item) => !seenIds.current?.has(item.id) && item.read_at === null);
         ids.forEach((id) => seenIds.current?.add(id));
         if (hasFresh && soundOn) {
-            playAlertTone(1040, 0.5, 0.16);
+            void playAlertForPriority('normal');
         }
     }, [notifications.data, soundOn]);
 
@@ -75,7 +75,7 @@ export const HeaderPlatformBell: React.FC = () => {
         const ready = await enableSoundAlerts();
         if (ready) {
             setSoundOn(true);
-            playAlertTone(1040, 0.3, 0.12);
+            void playAlertForPriority('normal');
         }
     };
 

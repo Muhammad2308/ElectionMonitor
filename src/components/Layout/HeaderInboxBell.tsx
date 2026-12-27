@@ -5,7 +5,7 @@ import { AlertTriangle, BarChart3, Bell, BellRing, ClipboardCheck, CheckCircle2,
 import { getRelativeTime } from '../../utils/formatting';
 import { inboxAPI, stateElectionAPI, type AdminInboxItem, type AdminInboxResponse } from '../../features/Admin/api';
 import { useAuthStore } from '../../store/useAuthStore';
-import { disableSoundAlerts, enableSoundAlerts, isSoundEnabled, playAlertTone } from '../../utils/alertSound';
+import { disableSoundAlerts, enableSoundAlerts, isSoundEnabled, playAlertForPriority, playAlertSound } from '../../utils/alertSound';
 
 /**
  * Header inbox bell. Surfaces tenant-scoped notices (for example, an election
@@ -25,7 +25,7 @@ export const HeaderInboxBell: React.FC = () => {
     const inbox = useQuery({
         queryKey: ['admin', 'inbox', userId],
         queryFn: () => inboxAPI.list(),
-        refetchInterval: 60_000,
+        refetchInterval: 15_000,
         enabled: userId !== undefined,
     });
 
@@ -45,10 +45,10 @@ export const HeaderInboxBell: React.FC = () => {
         };
     }, [open]);
 
-    // Chime when a new unread notice arrives (after the first load baseline).
-    // Reads the lossless `alerts` feed so bursts larger than the 50-item page are
-    // never missed. Incident reports get a distinct two-tone so state admins can
-    // recognise a field report without watching the screen.
+    // Play the alert clip when a new unread notice arrives (after the first load
+    // baseline). Reads the lossless `alerts` feed so bursts larger than the
+    // 50-item page are never missed. High-priority notices (incident reports,
+    // revocations, rejections) use the urgent clip; everything else the normal one.
     useEffect(() => {
         const alerts = inbox.data?.alerts;
         if (!alerts) return;
@@ -60,12 +60,8 @@ export const HeaderInboxBell: React.FC = () => {
         const fresh = alerts.filter((item) => !seenIds.current?.has(item.id) && item.read_at === null);
         ids.forEach((id) => seenIds.current?.add(id));
         if (fresh.length === 0 || !soundOn) return;
-        if (fresh.some((item) => incidentIdFor(item) !== null)) {
-            playAlertTone(1180, 0.18, 0.18);
-            window.setTimeout(() => playAlertTone(1560, 0.34, 0.18), 200);
-        } else {
-            playAlertTone(1040, 0.5, 0.16);
-        }
+        const urgent = fresh.some((item) => item.priority === 'high' || item.priority === 'critical');
+        void playAlertSound(urgent ? 'urgent' : 'normal');
     }, [inbox.data, soundOn]);
 
     const invalidate = () => {
@@ -112,7 +108,7 @@ export const HeaderInboxBell: React.FC = () => {
         const ready = await enableSoundAlerts();
         if (ready) {
             setSoundOn(true);
-            playAlertTone(1040, 0.3, 0.12);
+            void playAlertForPriority('normal');
         }
     };
 

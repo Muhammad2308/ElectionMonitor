@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { useActiveStateStore } from './useActiveStateStore';
 
 export interface User {
     id: number;
@@ -43,6 +44,7 @@ export const useAuthStore = create<AuthState>()(
                 })),
             logout: () => {
                 localStorage.removeItem('auth_token');
+                useActiveStateStore.getState().clear();
                 set({ user: null, token: null, isAuthenticated: false });
             },
         }),

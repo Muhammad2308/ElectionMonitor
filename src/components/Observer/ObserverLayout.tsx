@@ -24,6 +24,7 @@ import { useSyncStore } from '../../store/useSyncStore';
 import { ThemeToggle } from '../UI/ThemeToggle';
 import { ObserverNotificationMonitor } from '../../features/Observer/ObserverNotificationMonitor';
 import { observerAPI } from '../../features/Observer/api';
+import { useMyAssignment } from '../../features/Assignments/useMyAssignment';
 
 interface ObserverLayoutProps {
   title?: string;
@@ -73,10 +74,13 @@ export const ObserverLayout: React.FC<ObserverLayoutProps> = ({
   const inbox = useQuery({
     queryKey: ['observer', 'inbox', userId],
     queryFn: () => observerAPI.inbox(),
-    refetchInterval: 60_000,
+    refetchInterval: 15_000,
     enabled: userId !== undefined,
   });
   const unreadCount = inbox.data?.unread_count ?? 0;
+
+  const { assignments } = useMyAssignment();
+  const pendingAssignmentCount = assignments.filter((item) => item.status === 'pending_confirmation').length;
 
   const primaryNavItems = OBSERVER_NAV.filter((item) => MOBILE_NAV_IDS.has(item.id));
   const hiddenNavItems = OBSERVER_NAV.filter((item) => !MOBILE_NAV_IDS.has(item.id));
@@ -115,6 +119,14 @@ export const ObserverLayout: React.FC<ObserverLayoutProps> = ({
             aria-hidden="true"
           />
           <span className="truncate">{item.label}</span>
+          {item.id === 'assignment' && pendingAssignmentCount > 0 && (
+            <span
+              className="ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-amber-500 px-1.5 text-[11px] font-bold text-white"
+              aria-label={`${pendingAssignmentCount} assignment${pendingAssignmentCount === 1 ? '' : 's'} awaiting your response`}
+            >
+              {pendingAssignmentCount > 9 ? '9+' : pendingAssignmentCount}
+            </span>
+          )}
         </Link>
       );
     });
@@ -286,6 +298,14 @@ export const ObserverLayout: React.FC<ObserverLayoutProps> = ({
                       aria-label={`${unreadCount} unread`}
                     >
                       {unreadCount > 9 ? '9+' : unreadCount}
+                    </span>
+                  )}
+                  {item.id === 'assignment' && pendingAssignmentCount > 0 && (
+                    <span
+                      className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white"
+                      aria-label={`${pendingAssignmentCount} assignment${pendingAssignmentCount === 1 ? '' : 's'} awaiting your response`}
+                    >
+                      {pendingAssignmentCount > 9 ? '9+' : pendingAssignmentCount}
                     </span>
                   )}
                 </span>

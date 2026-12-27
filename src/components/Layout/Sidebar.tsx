@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { LogOut, Radio, X } from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
+import { useActiveStateStore } from '../../store/useActiveStateStore';
 import { geographyAPI } from '../../features/PollingUnits/api';
 import { stateAdminNavItems, superAdminNavItems } from './navItems';
 
@@ -25,6 +26,8 @@ const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onClose }) => {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
+  const activeStateName = useActiveStateStore((s) => s.activeStateName);
+  const stateName = activeStateName ?? user?.state_name;
 
   const isSuperAdmin = user?.role === 'cybernet_superadmin' || user?.role_type === 'cybernet_superadmin';
   const navList = isSuperAdmin ? superAdminNavItems : stateAdminNavItems;
@@ -90,9 +93,9 @@ const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onClose }) => {
           </button>
         </div>
 
-        {!isSuperAdmin && user?.state_name && (
+        {!isSuperAdmin && stateName && (
           <p className="mt-4 truncate rounded-md bg-slate-100 px-3 py-2 text-xs font-medium text-slate-700 dark:bg-slate-900 dark:text-slate-300">
-            {user.state_name}
+            {stateName}
           </p>
         )}
 

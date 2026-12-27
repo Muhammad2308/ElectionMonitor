@@ -11,7 +11,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
-      includeAssets: ['favicon.svg', 'icons.svg'],
+      includeAssets: ['favicon.svg', 'icons.svg', 'mixkit-positive-notification-951.wav', 'mixkit-software-interface-start-2574.wav'],
       manifest: {
         name: 'Election Intelligence Platform',
         short_name: 'ElectWatch',

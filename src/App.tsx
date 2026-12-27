@@ -26,6 +26,8 @@ const ObserverHelpPage = lazy(() => import('./features/Observer/ObserverHelpPage
 const SuperAdminGeoAuditPage = lazy(() => import('./features/Admin/SuperAdmin/SuperAdminGeoAuditPage'));
 const SuperAdminIncidentsPage = lazy(() => import('./features/Admin/SuperAdmin/SuperAdminIncidentsPage'));
 const ElectionsPage = lazy(() => import('./features/Admin/SuperAdmin/ElectionsPage'));
+const StateElectionsListPage = lazy(() => import('./features/Admin/StateElections/ElectionsListPage'));
+const ElectionCreationWizard = lazy(() => import('./features/Admin/StateElections/ElectionCreationWizard'));
 const BallotPage = lazy(() => import('./features/Admin/BallotPage'));
 const AccessControlPage = lazy(() => import('./features/Admin/SuperAdmin/AccessControlPage'));
 const AcceptStateAdminInvitationPage = lazy(() => import('./features/Auth/AcceptStateAdminInvitationPage').then((module) => ({ default: module.AcceptStateAdminInvitationPage })));
@@ -62,6 +64,18 @@ const StateAdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) 
   if (role !== 'state_admin' && role !== 'state_master_admin') {
     return <Navigate to={homeRouteForRole(role)} />;
   }
+  return <>{children}</>;
+};
+
+// Creating/managing elections is reserved for the state master admin; a
+// (LGA-scoped) state admin has read-only access to the elections list.
+const StateMasterAdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const user = useAuthStore((s) => s.user);
+  const role = user?.role || user?.role_type;
+  if (!isAuthenticated) return <Navigate to="/login" />;
+  if (user?.must_change_password) return <Navigate to="/change-initial-password" replace />;
+  if (role !== 'state_master_admin') return <Navigate to="/admin/elections" replace />;
   return <>{children}</>;
 };
 
@@ -103,7 +117,13 @@ const App: React.FC = () => {
             <Route path="/observer/help" element={<ObserverRoute><ObserverHelpPage /></ObserverRoute>} />
 
             {/* Admin / situation-room console */}
-            <Route path="/admin/elections" element={<AdminRoute>{isSuperAdmin ? <ElectionsPage /> : <Navigate to={homeRouteForRole(role)} replace />}</AdminRoute>} />
+            <Route
+              path="/admin/elections"
+              element={isSuperAdmin
+                ? <AdminRoute><ElectionsPage /></AdminRoute>
+                : <StateAdminRoute><StateElectionsListPage /></StateAdminRoute>}
+            />
+            <Route path="/admin/elections/new" element={<StateMasterAdminRoute><ElectionCreationWizard /></StateMasterAdminRoute>} />
             <Route path="/admin/election-ballots" element={<AdminRoute>{isSuperAdmin ? <BallotPage /> : <Navigate to={homeRouteForRole(role)} replace />}</AdminRoute>} />
             <Route path="/admin/dashboard" element={<AdminRoute><AdminDashboard /></AdminRoute>} />
             <Route path="/admin/users" element={<AdminRoute><UsersPage /></AdminRoute>} />

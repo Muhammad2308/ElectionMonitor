@@ -1,21 +1,37 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertTriangle,
+  Check,
   ChevronRight,
   Crosshair,
   Lock,
   RefreshCw,
   Upload,
+  X,
 } from 'lucide-react';
-import { db } from '../../storage/db';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { db, type QueuedAction } from '../../storage/db';
+import api from '../../api';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useSyncStore } from '../../store/useSyncStore';
 import { useMyAssignment } from '../Assignments/useMyAssignment';
 import { ObserverLayout } from '../../components/Observer/ObserverLayout';
 import { observerAPI } from '../Observer/api';
-import { NextElectionCard, UpcomingElections } from '../Observer/UpcomingElections';
+import { ElectionsOverview, NextElectionCard, UpcomingElections } from '../Observer/UpcomingElections';
 import { InboxPanel } from '../Observer/InboxPanel';
 
 type ActionTone = 'indigo' | 'rose' | 'emerald' | 'blue';
@@ -58,12 +74,150 @@ const FieldAction: React.FC<FieldActionProps> = ({ icon, title, hint, onClick, d
   </button>
 );
 
+const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+const ACTION_LABELS: Record<string, string> = {
+  CREATE_INCIDENT: 'Incidents',
+  UPLOAD_MEDIA: 'Evidence uploads',
+  CHECK_IN: 'Check-ins',
+  LOCATION_UPDATE: 'Location updates',
+  POLLING_UNIT_SUBMISSION: 'PU verifications',
+  ELECTION_RESULT_SUBMISSION: 'Result submissions',
+};
+
+const ACTION_COLORS = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4'];
+
+interface TrendPoint {
+  label: string;
+  count: number;
+}
+
+/** Buckets queued field actions into the trailing seven calendar days. */
+const buildTrend = (actions: QueuedAction[]): TrendPoint[] => {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+
+  return Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(start);
+    day.setDate(start.getDate() - (6 - index));
+    const next = new Date(day);
+    next.setDate(day.getDate() + 1);
+
+    return {
+      label: DAY_LABELS[day.getDay()],
+      count: actions.filter((action) => {
+        const when = new Date(action.created_at).getTime();
+        return when >= day.getTime() && when < next.getTime();
+      }).length,
+    };
+  });
+};
+
+const FieldStatsCard: React.FC<{ actions: QueuedAction[] }> = ({ actions }) => {
+  const trend = buildTrend(actions);
+  const weeklyTotal = trend.reduce((sum, point) => sum + point.count, 0);
+
+  const byType = Object.entries(
+    actions.reduce<Record<string, number>>((acc, action) => {
+      acc[action.type] = (acc[action.type] ?? 0) + 1;
+      return acc;
+    }, {}),
+  )
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([type, value], index) => ({
+      type,
+      label: ACTION_LABELS[type] ?? type.replaceAll('_', ' ').toLowerCase(),
+      value,
+      color: ACTION_COLORS[index % ACTION_COLORS.length],
+    }));
+
+  return (
+    <section
+      aria-labelledby="stats-heading"
+      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">Insights</p>
+          <h2 id="stats-heading" className="mt-0.5 text-lg font-bold text-slate-900 dark:text-white">Field activity</h2>
+        </div>
+        <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+          {weeklyTotal} this week
+        </span>
+      </div>
+
+      {actions.length === 0 ? (
+        <p className="mt-3 rounded-xl border border-dashed border-slate-200 p-4 text-sm text-slate-500 dark:border-slate-800 dark:text-slate-400">
+          No field activity yet. Reports, check-ins and submissions will chart here.
+        </p>
+      ) : (
+        <>
+          <div className="mt-4">
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Submissions · last 7 days</p>
+            <div className="mt-2 h-40 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={trend} margin={{ top: 4, right: 4, left: -24, bottom: 0 }}>
+                  <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 10, fill: '#94a3b8' }} />
+                  <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={28} tick={{ fontSize: 10, fill: '#94a3b8' }} />
+                  <Tooltip cursor={{ fill: 'rgba(37, 99, 235, 0.08)' }} contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 12 }} />
+                  <Bar dataKey="count" name="Submissions" fill="#2563eb" radius={[5, 5, 0, 0]} maxBarSize={28} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="mt-4">
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">By type</p>
+            <div className="mt-2 flex items-center gap-4">
+              <div className="h-32 w-32 shrink-0">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={byType} dataKey="value" nameKey="label" innerRadius={34} outerRadius={56} paddingAngle={2} stroke="none">
+                      {byType.map((entry) => (
+                        <Cell key={entry.type} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 12 }} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+              <ul className="min-w-0 flex-1 space-y-1.5">
+                {byType.map((entry) => (
+                  <li key={entry.type} className="flex items-center gap-2 text-sm">
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: entry.color }} aria-hidden="true" />
+                    <span className="truncate text-slate-600 dark:text-slate-300">{entry.label}</span>
+                    <span className="ml-auto font-bold tabular-nums text-slate-900 dark:text-white">{entry.value}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </>
+      )}
+    </section>
+  );
+};
+
 export const Dashboard: React.FC = () => {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const { isOnline, pendingCount, failedCount, lastSyncTime, isSyncing } = useSyncStore();
-  const { assignment, isLoading, isOfflineCopy, refresh } = useMyAssignment();
+  const { assignments, isLoading, isOfflineCopy, refresh } = useMyAssignment();
   const [stats, setStats] = useState({ filed: 0, synced: 0 });
+
+  // Local field-activity history (kept after sync), used by the stats charts.
+  const queuedActions = useLiveQuery(() => db.queued_actions.toArray(), [], [] as QueuedAction[]);
+
+  // Assignments the State Admin has created that still need this observer's
+  // accept/decline response.
+  const pendingAssignments = assignments.filter((item) => item.status === 'pending_confirmation');
+  const respondToAssignment = useMutation({
+    mutationFn: (vars: { id: number; response: 'accept' | 'decline' }) =>
+      api.post(`/assignments/${vars.id}/respond`, { response: vars.response }),
+    onSuccess: () => { void refresh(); },
+  });
 
   useEffect(() => {
     const load = async () =>
@@ -82,7 +236,8 @@ export const Dashboard: React.FC = () => {
     staleTime: 5 * 60_000,
   });
 
-  const pollingUnit = assignment?.polling_unit;
+  // Feature the most recently assigned polling unit on this card.
+  const pollingUnit = assignments[0]?.polling_unit;
   const hasCoordinate = pollingUnit?.latitude != null && pollingUnit?.longitude != null;
   const nextElection = elections.data?.data?.[0];
   const firstName = user?.name?.split(' ')[0] ?? 'Observer';
@@ -115,6 +270,72 @@ export const Dashboard: React.FC = () => {
             {lastSyncedLabel ? `Last synced ${lastSyncedLabel}` : 'Waiting for first sync'}
           </p>
         </section>
+
+        {/* Assignments awaiting acceptance */}
+        {pendingAssignments.length > 0 && (
+          <section
+            aria-labelledby="pending-assignments-heading"
+            className="rounded-2xl border border-amber-300 bg-amber-50 p-5 shadow-sm dark:border-amber-500/40 dark:bg-amber-500/10"
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                <AlertTriangle size={17} aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-widest text-amber-700 dark:text-amber-300">Action needed</p>
+                <h2 id="pending-assignments-heading" className="text-base font-black text-slate-900 dark:text-white">
+                  {pendingAssignments.length} assignment{pendingAssignments.length === 1 ? '' : 's'} awaiting your response
+                </h2>
+              </div>
+            </div>
+
+            <ul className="mt-3 space-y-2.5">
+              {pendingAssignments.map((item) => (
+                <li
+                  key={item.id}
+                  className="rounded-xl border border-amber-200 bg-white p-3.5 dark:border-amber-500/30 dark:bg-slate-900"
+                >
+                  <p className="font-bold text-slate-900 dark:text-white">{item.polling_unit.name}</p>
+                  <p className="mt-0.5 font-mono text-xs text-slate-500 dark:text-slate-400">
+                    {item.polling_unit.pu_code} · {item.election_schedule?.title ?? item.election_schedule?.election?.name ?? 'Assigned election'}
+                  </p>
+                  <div className="mt-3 flex gap-2">
+                    <button
+                      type="button"
+                      disabled={respondToAssignment.isPending}
+                      onClick={() => respondToAssignment.mutate({ id: item.id, response: 'accept' })}
+                      className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-sm font-bold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
+                    >
+                      <Check size={15} aria-hidden="true" /> Accept
+                    </button>
+                    <button
+                      type="button"
+                      disabled={respondToAssignment.isPending}
+                      onClick={() => respondToAssignment.mutate({ id: item.id, response: 'decline' })}
+                      className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      <X size={15} aria-hidden="true" /> Decline
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            {respondToAssignment.isError && (
+              <p role="alert" className="mt-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                Your response could not be saved. Check your connection and try again.
+              </p>
+            )}
+
+            <button
+              type="button"
+              onClick={() => navigate('/assignment')}
+              className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-amber-700 underline-offset-2 hover:underline dark:text-amber-300"
+            >
+              Open assignment details <ChevronRight size={13} aria-hidden="true" />
+            </button>
+          </section>
+        )}
 
         {/* Next election hero */}
         {nextElection ? (
@@ -266,6 +487,12 @@ export const Dashboard: React.FC = () => {
 
           <UpcomingElections />
         </div>
+
+        {/* Elections overview: live, upcoming and recently completed polls */}
+        <ElectionsOverview />
+
+        {/* Stats charts: field-activity trend and breakdown */}
+        <FieldStatsCard actions={queuedActions ?? []} />
 
         <InboxPanel />
       </div>

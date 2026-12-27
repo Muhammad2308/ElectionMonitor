@@ -27,6 +27,7 @@ export interface PollingUnitSubmission {
     image_url?: string | null;
   };
   ward?: { id: number; name: string; lga_name: string | null };
+  lga?: { id: number; name: string; latitude: number | null; longitude: number | null } | null;
   submitter?: {
     id: number;
     name: string;

@@ -16,7 +16,7 @@ export const InboxPanel: React.FC = () => {
   const inbox = useQuery({
     queryKey: ['observer', 'inbox', userId],
     queryFn: () => observerAPI.inbox(),
-    refetchInterval: 60_000,
+    refetchInterval: 15_000,
     enabled: userId !== undefined,
   });
 

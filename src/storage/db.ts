@@ -10,6 +10,8 @@ export interface LGA {
   id: number;
   state_id: number;
   name: string;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 export interface Ward {
@@ -29,7 +31,10 @@ export interface PollingUnit {
   ward?: {
     name: string;
     lga?: {
+      id?: number;
       name: string;
+      latitude?: number | null;
+      longitude?: number | null;
       state?: { name: string } | null;
     } | null;
   } | null;
@@ -102,6 +107,7 @@ export interface ObserverAssignment {
   polling_unit: PollingUnit;
   election_schedule?: ElectionSchedule | null;
   cached_at: string;
+  created_at?: string | null;
 }
 
 export class EIPDatabase extends Dexie {

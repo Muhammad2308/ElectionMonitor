@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LogOut, Menu, X } from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
+import { useActiveStateStore } from '../../store/useActiveStateStore';
 import { ThemeToggle } from '../UI/ThemeToggle';
 
 interface MobileTopBarProps {
@@ -14,8 +15,10 @@ interface MobileTopBarProps {
 const MobileTopBar: React.FC<MobileTopBarProps> = ({ onMenuClick, menuOpen = false }) => {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
+  const activeStateName = useActiveStateStore((s) => s.activeStateName);
   const navigate = useNavigate();
   const role = user?.role ?? user?.role_type;
+  const stateName = activeStateName ?? user?.state_name;
   const roleLabel = role === 'state_master_admin'
     ? 'State master administrator'
     : role === 'state_admin'
@@ -41,7 +44,7 @@ const MobileTopBar: React.FC<MobileTopBarProps> = ({ onMenuClick, menuOpen = fal
         <div className="min-w-0">
           <p className="text-sm font-bold leading-none text-slate-950 dark:text-white">ElectWatch</p>
           <p className="mt-0.5 truncate text-[10px] text-slate-600 dark:text-slate-400">
-            {user?.state_name ? `${user.state_name} · ${roleLabel}` : roleLabel}
+            {stateName ? `${stateName} · ${roleLabel}` : roleLabel}
           </p>
         </div>
       </div>

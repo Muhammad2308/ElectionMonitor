@@ -2,34 +2,24 @@ import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { observerAPI } from './api';
 import { getObserverPreferences, type ObserverPreferences } from './observerPreferences';
+import { isSoundEnabled, playAlertForPriority, armSoundOnGesture } from '../../utils/alertSound';
 import { useAuthStore } from '../../store/useAuthStore';
-
-function playNotificationTone(): void {
-  const AudioContextConstructor = window.AudioContext;
-  if (!AudioContextConstructor) return;
-
-  const context = new AudioContextConstructor();
-  const oscillator = context.createOscillator();
-  const gain = context.createGain();
-  oscillator.frequency.value = 740;
-  gain.gain.setValueAtTime(0.08, context.currentTime);
-  gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.18);
-  oscillator.connect(gain);
-  gain.connect(context.destination);
-  oscillator.start();
-  oscillator.stop(context.currentTime + 0.18);
-  oscillator.onended = () => { void context.close(); };
-}
 
 export const ObserverNotificationMonitor: React.FC = () => {
   const userId = useAuthStore((state) => state.user?.id);
   const seenIds = useRef<Set<string> | null>(null);
 
+  // Re-unlock alert audio on the first interaction after a reload when the
+  // observer previously enabled sound, so inbox alerts stay audible.
+  useEffect(() => {
+    armSoundOnGesture();
+  }, []);
+
   const inbox = useQuery({
     queryKey: ['observer', 'inbox', userId],
     queryFn: observerAPI.inbox,
     enabled: userId !== undefined,
-    refetchInterval: 60_000,
+    refetchInterval: 15_000,
     refetchOnWindowFocus: true,
   });
 
@@ -60,12 +50,12 @@ export const ObserverNotificationMonitor: React.FC = () => {
       return;
     }
 
-    if (preferences.soundAlerts) {
-      try {
-        playNotificationTone();
-      } catch {
-        window.dispatchEvent(new CustomEvent('observer:notification-sound-unavailable'));
-      }
+    // Sound plays when either the shared alert preference or this device's
+    // observer preference is on. High-priority items (new assignments,
+    // revocations, incidents, rejections) use the urgent clip.
+    if (preferences.soundAlerts || isSoundEnabled()) {
+      const urgent = newItems.some((item) => item.priority === 'high' || item.priority === 'critical');
+      void playAlertForPriority(urgent ? 'high' : 'normal');
     }
 
     if (preferences.browserAlerts && typeof Notification !== 'undefined' && Notification.permission === 'granted') {

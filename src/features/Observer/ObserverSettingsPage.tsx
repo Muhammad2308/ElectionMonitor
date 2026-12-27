@@ -5,6 +5,7 @@ import type { LucideIcon } from 'lucide-react';
 import { ObserverLayout } from '../../components/Observer/ObserverLayout';
 import { useAuthStore } from '../../store/useAuthStore';
 import { getObserverPreferences, saveObserverPreferences, type ObserverPreferences } from './observerPreferences';
+import { enableSoundAlerts, disableSoundAlerts } from '../../utils/alertSound';
 
 const defaults: ObserverPreferences = {
   browserAlerts: false,
@@ -66,6 +67,21 @@ export const ObserverSettingsPage: React.FC = () => {
     }
   };
 
+  const toggleSoundAlerts = async () => {
+    if (preferences.soundAlerts) {
+      disableSoundAlerts();
+      persist({ ...preferences, soundAlerts: false });
+      return;
+    }
+    // The audio context can only be unlocked inside a user gesture like this click.
+    const ready = await enableSoundAlerts();
+    if (!ready) {
+      setError('This browser blocked alert sounds. Check your sound settings and try again.');
+      return;
+    }
+    persist({ ...preferences, soundAlerts: true });
+  };
+
   return (
     <ObserverLayout title="Settings & privacy" subtitle="YOUR DEVICE · YOUR CONTROLS">
       <div className="mx-auto max-w-3xl space-y-4">
@@ -102,7 +118,7 @@ export const ObserverSettingsPage: React.FC = () => {
               title="Sound for new messages"
               description="Play one short tone for new inbox items while the app is open. Sound is off by default."
               checked={preferences.soundAlerts}
-              onChange={() => persist({ ...preferences, soundAlerts: !preferences.soundAlerts })}
+              onChange={() => void toggleSoundAlerts()}
             />
           </div>
         </section>

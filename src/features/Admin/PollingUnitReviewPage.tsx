@@ -31,6 +31,7 @@ import 'leaflet/dist/leaflet.css';
 import AdminLayout from '../../components/Layout/AdminLayout';
 import { Alert, Badge, Button, ImageLightbox } from '../../components/UI';
 import { formatDateTime, getRelativeTime } from '../../utils/formatting';
+import { calculateDistance } from '../../hooks/useGeolocation';
 import { useAuthStore } from '../../store/useAuthStore';
 import { observerAssignmentsAPI, usersAPI, type AdminUser } from './api';
 import api from '../../api';
@@ -44,6 +45,8 @@ import {
 
 const CONFLICT_DISTANCE_M = 200;
 const GPS_ACCURACY_TOLERANCE_M = 50;
+const LGA_NEAR_M = 10_000; // observer captured within the LGA's settled area
+const LGA_EDGE_M = 25_000; // observer captured towards the LGA boundary
 
 const SUBMISSION_TABS: { id: SubmissionStatus; label: string }[] = [
   { id: 'pending', label: 'Pending Review' },
@@ -148,17 +151,16 @@ interface AssignmentModalProps {
 }
 
 const AssignmentModal: React.FC<AssignmentModalProps> = ({ pu, onClose, onSuccess }) => {
-  const [observerSearch, setObserverSearch] = useState('');
   const [observerId, setObserverId] = useState('');
   const [scheduleId, setScheduleId] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  // Observers are loaded automatically when the modal opens — no manual search.
   const observersQuery = useQuery({
-    queryKey: ['polling-unit-assignment-observers', observerSearch],
+    queryKey: ['polling-unit-assignment-observers'],
     queryFn: () => usersAPI.list({
       role: 'observer,party_agent,lga_agent,ward_agent',
       status: 'active',
-      search: observerSearch.trim() || undefined,
       limit: 100,
     }),
   });
@@ -218,36 +220,26 @@ const AssignmentModal: React.FC<AssignmentModalProps> = ({ pu, onClose, onSucces
           mutation.mutate();
         }}>
           <div>
-            <label htmlFor="assignment-observer-search" className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+            <label htmlFor="assignment-observer" className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
               Observer
             </label>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <input
-                id="assignment-observer-search"
-                type="search"
-                value={observerSearch}
-                onChange={(e) => setObserverSearch(e.target.value)}
-                placeholder="Search by observer name or email"
-                className="flex-1 min-w-0 rounded-xl border border-slate-700/60 bg-slate-800/50 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
-              />
-              <select
-                id="assignment-observer"
-                aria-label="Observer"
-                required
-                value={observerId}
-                onChange={(event) => setObserverId(event.target.value)}
-                disabled={observersQuery.isLoading || (observersQuery.data?.data.length ?? 0) === 0}
-                className="flex-1 min-w-0 rounded-xl border border-slate-700/60 bg-slate-800/50 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500 disabled:opacity-50"
-              >
-                <option value="">Select an observer</option>
-                {(observersQuery.data?.data ?? []).map((observer: AdminUser) => (
-                  <option key={observer.id} value={observer.id}>{observer.name} · {observer.email}</option>
-                ))}
-              </select>
-            </div>
+            <select
+              id="assignment-observer"
+              aria-label="Observer"
+              required
+              value={observerId}
+              onChange={(event) => setObserverId(event.target.value)}
+              disabled={observersQuery.isLoading || (observersQuery.data?.data.length ?? 0) === 0}
+              className="w-full rounded-xl border border-slate-700/60 bg-slate-800/50 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500 disabled:opacity-50"
+            >
+              <option value="">{observersQuery.isLoading ? 'Loading observers…' : 'Select an observer'}</option>
+              {(observersQuery.data?.data ?? []).map((observer: AdminUser) => (
+                <option key={observer.id} value={observer.id}>{observer.name} · {observer.email}</option>
+              ))}
+            </select>
             {observersQuery.isLoading && <p className="mt-2 text-xs text-slate-400">Loading observers…</p>}
             {!observersQuery.isLoading && observersQuery.isSuccess && observersQuery.data.data.length === 0 && (
-              <p className="mt-2 text-xs text-amber-300">No active observers match this search in your administrative scope.</p>
+              <p className="mt-2 text-xs text-amber-300">No active observers in your administrative scope.</p>
             )}
             {observersQuery.isError && <p className="mt-2 text-xs text-red-300">Could not load observers. Please retry.</p>}
           </div>
@@ -307,6 +299,28 @@ const StepHeading: React.FC<{ step: number; title: string; icon: LucideIcon }> =
   </div>
 );
 
+const formatDistance = (meters: number): string =>
+  meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${Math.round(meters)} m`;
+
+const lgaPointOf = (s: PollingUnitSubmission): [number, number] | null =>
+  s.lga?.latitude != null && s.lga?.longitude != null
+    ? [Number(s.lga.latitude), Number(s.lga.longitude)]
+    : null;
+
+/** Straight-line distance in metres from the LGA centre to the observer's captured point. */
+const lgaDistanceOf = (s: PollingUnitSubmission): number | null => {
+  const point = lgaPointOf(s);
+  return point ? calculateDistance(s.latitude, s.longitude, point[0], point[1]) : null;
+};
+
+const lgaDistanceVariant = (meters: number | null): CheckTone =>
+  meters === null ? 'info' : meters <= LGA_NEAR_M ? 'success' : meters <= LGA_EDGE_M ? 'warning' : 'danger';
+
+const lgaDistanceLabel = (meters: number | null): string =>
+  meters === null
+    ? 'LGA centre unavailable'
+    : meters <= LGA_NEAR_M ? 'Within LGA area' : meters <= LGA_EDGE_M ? 'Near LGA edge' : 'Far from LGA centre';
+
 const FitBounds: React.FC<{ points: [number, number][]; signature: string }> = ({ points, signature }) => {
   const map = useMap();
   useEffect(() => {
@@ -318,7 +332,11 @@ const FitBounds: React.FC<{ points: [number, number][]; signature: string }> = (
   return null;
 };
 
-const VerificationMap: React.FC<{ submitted: [number, number]; baseline: [number, number] | null }> = ({ submitted, baseline }) => {
+const VerificationMap: React.FC<{
+  submitted: [number, number];
+  baseline: [number, number] | null;
+  lga?: [number, number] | null;
+}> = ({ submitted, baseline, lga = null }) => {
   const points: [number, number][] = baseline ? [baseline, submitted] : [submitted];
   const signature = points.map(([lat, lng]) => `${lat.toFixed(6)},${lng.toFixed(6)}`).join('|');
   return (
@@ -326,6 +344,16 @@ const VerificationMap: React.FC<{ submitted: [number, number]; baseline: [number
       <MapContainer center={submitted} zoom={baseline ? 16 : 15} scrollWheelZoom={false} style={{ height: '100%', width: '100%' }}>
         <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="&copy; OpenStreetMap" />
         <FitBounds points={points} signature={signature} />
+        {lga && (
+          <Polyline positions={[lga, submitted]} pathOptions={{ color: '#38bdf8', weight: 2, dashArray: '2 8' }} />
+        )}
+        {lga && (
+          <CircleMarker
+            center={lga}
+            radius={8}
+            pathOptions={{ color: '#0369a1', fillColor: '#38bdf8', fillOpacity: 0.9, weight: 3 }}
+          />
+        )}
         {baseline && (
           <Polyline positions={[baseline, submitted]} pathOptions={{ color: '#94a3b8', weight: 2, dashArray: '4 6' }} />
         )}
@@ -374,6 +402,9 @@ const PollingUnitVerificationModal: React.FC<VerificationModalProps> = ({ submis
     s.polling_unit?.latitude != null && s.polling_unit?.longitude != null
       ? [Number(s.polling_unit.latitude), Number(s.polling_unit.longitude)]
       : null;
+  const lgaPoint = lgaPointOf(s);
+  const lgaDistance = lgaDistanceOf(s);
+  const lgaVariant = lgaDistanceVariant(lgaDistance);
   const hasPhotos = (s.photos?.length ?? 0) > 0;
   const accuracyValid = s.accuracy_m < 1_000_000;
 
@@ -489,6 +520,7 @@ const PollingUnitVerificationModal: React.FC<VerificationModalProps> = ({ submis
               <Badge variant={statusVariant[s.status]}>{s.status}</Badge>
               <Badge variant="info">{isNew ? 'New PU Proposal' : 'Official PU GPS'}</Badge>
               {distance !== null && distance > CONFLICT_DISTANCE_M && <Badge variant="danger">High drift</Badge>}
+              {lgaDistance !== null && <Badge variant={lgaVariant}>{formatDistance(lgaDistance)} from LGA</Badge>}
             </div>
             <h2 id="verification-title" className="mt-2 truncate text-xl font-bold text-white">{title}</h2>
             <p className="mt-1 text-xs text-slate-400">
@@ -546,6 +578,21 @@ const PollingUnitVerificationModal: React.FC<VerificationModalProps> = ({ submis
               </div>
             </div>
 
+            <div className={`flex items-start gap-2 rounded-xl border p-3 text-xs ${toneClasses[lgaVariant].box}`}>
+              <MapPin size={15} className={`mt-0.5 shrink-0 ${toneClasses[lgaVariant].icon}`} />
+              <span className="text-slate-200">
+                {lgaDistance === null ? (
+                  'LGA centre coordinates are unavailable, so the observer’s distance from the LGA could not be measured.'
+                ) : (
+                  <>
+                    Observer captured <strong className="font-mono">{formatDistance(lgaDistance)}</strong> from the{' '}
+                    <strong className="font-semibold">{s.lga?.name ?? lgaLabel}</strong> LGA centre.{' '}
+                    <span className="text-slate-400">{lgaDistanceLabel(lgaDistance)}.</span>
+                  </>
+                )}
+              </span>
+            </div>
+
             <div className={`flex items-start gap-2 rounded-xl border p-3 text-xs ${toneClasses[distanceVariant].box}`}>
               <Ruler size={15} className={`mt-0.5 shrink-0 ${toneClasses[distanceVariant].icon}`} />
               <span className="text-slate-200">
@@ -561,9 +608,10 @@ const PollingUnitVerificationModal: React.FC<VerificationModalProps> = ({ submis
             </div>
 
             <div className="space-y-2">
-              <VerificationMap submitted={[s.latitude, s.longitude]} baseline={baseline} />
+              <VerificationMap submitted={[s.latitude, s.longitude]} baseline={baseline} lga={lgaPoint} />
               <div className="flex flex-wrap items-center gap-4 px-1 text-[11px] text-slate-400">
                 <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-amber-500" /> Observer captured point</span>
+                {lgaPoint && <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-sky-400" /> LGA centre</span>}
                 {baseline && <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border-2 border-dashed border-green-500" /> INEC registered location</span>}
               </div>
             </div>
@@ -778,6 +826,8 @@ const SubmissionCard: React.FC<{ submission: PollingUnitSubmission; onReview: (s
   const wardLabel = s.polling_unit?.ward_name ?? s.ward?.name ?? 'Ward';
   const distance = s.distance_from_existing_m;
   const conflict = distance !== null && distance > CONFLICT_DISTANCE_M;
+  const lgaDistance = lgaDistanceOf(s);
+  const lgaVariant = lgaDistanceVariant(lgaDistance);
   const distanceVariant: CheckTone = distance === null
     ? 'info'
     : distance <= 50 ? 'success' : distance <= CONFLICT_DISTANCE_M ? 'warning' : 'danger';
@@ -808,6 +858,7 @@ const SubmissionCard: React.FC<{ submission: PollingUnitSubmission; onReview: (s
               <Badge variant={statusVariant[s.status]}>{s.status}</Badge>
               <Badge variant="info">{isNew ? 'New PU Proposal' : 'Official PU GPS'}</Badge>
               {conflict && <Badge variant="danger">Location Discrepancy</Badge>}
+              {lgaDistance !== null && <Badge variant={lgaVariant}>{formatDistance(lgaDistance)} from LGA</Badge>}
             </div>
             <h3 className="truncate text-lg font-bold text-white tracking-tight">{title}</h3>
             <p className="text-xs text-slate-400 mt-0.5 truncate">
@@ -818,22 +869,38 @@ const SubmissionCard: React.FC<{ submission: PollingUnitSubmission; onReview: (s
         <span className="whitespace-nowrap text-xs font-medium text-slate-500">{getRelativeTime(s.created_at)}</span>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 border-y border-slate-800/80 py-2 text-xs text-slate-300 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 border-y border-slate-800/80 py-2 text-xs text-slate-300 sm:grid-cols-3">
         <div>
           <span className="block text-slate-500">Submitted By</span>
           <span className="font-medium text-white">{s.submitter?.name ?? 'Observer'}</span>
+        </div>
+        <div>
+          <span className="block text-slate-500">Captured at</span>
+          <span className="font-medium text-white">{formatDateTime(s.captured_at)}</span>
+        </div>
+        <div className="min-w-0">
+          <span className="block text-slate-500">Observer location</span>
+          <a
+            href={mapLink(s.latitude, s.longitude)}
+            target="_blank"
+            rel="noreferrer"
+            title="Open the observer's captured location in OpenStreetMap"
+            className="flex items-center gap-1 font-mono font-medium text-amber-200 hover:underline"
+          >
+            {s.latitude.toFixed(5)}, {s.longitude.toFixed(5)} <ExternalLink size={10} />
+          </a>
         </div>
         <div>
           <span className="block text-slate-500">GPS accuracy</span>
           <Badge variant={accuracyVariant}>{s.accuracy_m >= 1_000_000 ? 'Not captured' : `±${Math.round(s.accuracy_m)} m`}</Badge>
         </div>
         <div>
-          <span className="block text-slate-500">Distance</span>
-          <Badge variant={distanceVariant}>{distance === null ? 'No baseline' : `${Math.round(distance)} m`}</Badge>
+          <span className="block text-slate-500">Distance from PU</span>
+          <Badge variant={distanceVariant}>{distance === null ? 'No baseline' : formatDistance(distance)}</Badge>
         </div>
         <div>
-          <span className="block text-slate-500">Captured</span>
-          <span className="font-medium text-white">{formatDateTime(s.captured_at)}</span>
+          <span className="block text-slate-500">Distance from LGA</span>
+          <Badge variant={lgaVariant}>{lgaDistance === null ? 'Unavailable' : formatDistance(lgaDistance)}</Badge>
         </div>
       </div>
 

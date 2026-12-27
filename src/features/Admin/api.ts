@@ -331,3 +331,100 @@ export const gisAPI = {
     observers: (): Promise<{ data: MapObserver[] }> => api.get('/gis/observers'),
     incidents: (): Promise<{ data: MapIncident[] }> => api.get('/gis/incidents'),
 };
+
+// ── State-admin self-registration (tenancy-aware) ──────────────────────
+
+export interface StateScopeOption {
+    id: number;
+    name: string;
+    iso_code: string | null;
+    is_default: boolean;
+}
+
+export const stateScopesAPI = {
+    list: (): Promise<{ data: { active_state_id: number | null; default_state_id: number | null; states: StateScopeOption[] } }> =>
+        api.get('/auth/state-scopes'),
+    setActive: (stateId: number) => api.patch('/auth/state-scopes/active', { state_id: stateId }),
+};
+
+/** How a given election type anchors its geography (server-computed). */
+export type ElectionGeography = 'none' | 'constituency' | 'lga' | 'ward';
+
+export interface RegistrationElectionType {
+    id: number;
+    name: string;
+    type: string;
+    scope: 'national' | 'state';
+    geography: ElectionGeography;
+    constituency_count: number;
+    /** True when the type needs constituency data that has not been seeded yet. */
+    awaiting_data: boolean;
+}
+
+export interface RegistrationConstituency {
+    id: number;
+    election_id: number;
+    code: string;
+    name: string;
+}
+
+export interface RegistrationLga {
+    id: number;
+    name: string;
+}
+
+export interface RegistrationWard {
+    id: number;
+    lga_id: number;
+    name: string;
+}
+
+export interface RegistrationOptions {
+    state: { id: number; name: string; iso_code: string | null } | null;
+    election_types: RegistrationElectionType[];
+    constituencies: RegistrationConstituency[];
+    lgas: RegistrationLga[];
+    wards: RegistrationWard[];
+}
+
+export interface RegisteredElection {
+    id: number;
+    election_id: number;
+    state_id: number;
+    title: string;
+    starts_at: string;
+    ends_at: string;
+    accreditation_starts_at: string | null;
+    status: string;
+    constituency_id: number | null;
+    lga_id: number | null;
+    ward_id: number | null;
+    election_name: string;
+    election_type: string;
+    scope: string;
+    constituency_name: string | null;
+    lga_name: string | null;
+    ward_name: string | null;
+}
+
+export interface RegistrationPayload {
+    election_id: number;
+    title: string;
+    starts_at: string;
+    ends_at: string;
+    accreditation_starts_at?: string | null;
+    constituency_id?: number | null;
+    lga_id?: number | null;
+    ward_id?: number | null;
+    status?: 'scheduled' | 'active' | 'postponed' | 'cancelled';
+}
+
+export const stateElectionRegistrationAPI = {
+    options: (): Promise<{ data: RegistrationOptions }> => api.get('/state-elections/registration-options'),
+    register: (payload: RegistrationPayload): Promise<{ message: string; data: RegisteredElection[] }> =>
+        api.post('/state-elections/register', payload),
+    list: (): Promise<{ data: RegisteredElection[] }> => api.get('/state-elections/registrations'),
+    update: (id: number, payload: Partial<RegistrationPayload>) =>
+        api.patch(`/state-elections/registrations/${id}`, payload),
+    destroy: (id: number) => api.delete(`/state-elections/registrations/${id}`),
+};

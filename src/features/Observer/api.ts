@@ -27,9 +27,23 @@ export interface UpcomingElection {
   state_name: string | null;
 }
 
+export interface PastElection {
+  id: number;
+  title: string;
+  starts_at: string;
+  ends_at: string | null;
+  accreditation_starts_at: string | null;
+  status: 'closed' | 'cancelled' | string;
+  election_name: string;
+  election_type: string;
+  scope: 'national' | 'state';
+  state_name: string | null;
+}
+
 export const observerAPI = {
   inbox: (): Promise<InboxResponse> => api.get('/inbox'),
   markRead: (id: string): Promise<unknown> => api.post(`/inbox/${id}/read`),
   markAllRead: (): Promise<unknown> => api.post('/inbox/read-all'),
   upcomingElections: (): Promise<{ data: UpcomingElection[] }> => api.get('/elections/upcoming'),
+  electionsHistory: (): Promise<{ data: PastElection[] }> => api.get('/elections/history'),
 };

@@ -57,7 +57,7 @@ export const AcceptStateAdminInvitationPage: React.FC = () => {
             mutation.mutate();
           }}>
             <p className="text-sm leading-6 text-slate-600 dark:text-slate-400">
-              Verify ownership of your invitation email and activate your State Administrator account by choosing a password.
+              Verify ownership of your invitation email and activate your State Master Administrator account by choosing a password.
             </p>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
               New password

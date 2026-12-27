@@ -198,7 +198,7 @@ export const ElectionsPage: React.FC = () => {
       api.post<ApiItem<ElectionSchedule>>('/elections/schedules', payload),
     onSuccess: async (response) => {
       setScheduleError('');
-      setFeedback('Election schedule registered. You can now invite an LGA-scoped State Administrator.');
+      setFeedback('Election schedule registered. You can now provision the State Master Administrator.');
       setSelectedScheduleId(String(response.data.id));
       await queryClient.invalidateQueries({ queryKey: ['super-admin', 'election-schedules'] });
     },
@@ -246,7 +246,7 @@ export const ElectionsPage: React.FC = () => {
       setInviteTenantId('');
       setInviteLgaId('');
       setFeedback(
-        `State Administrator ${response.data.name} is active and assigned to ${response.data.lga_name} (${response.data.election_schedule_title}). Email verification was bypassed; share the temporary password below.${deploymentPending ? ' Organization payment/verification remains pending.' : ''}`
+        `State Master Administrator ${response.data.name} is active for ${response.data.state_name} (${response.data.election_schedule_title}). Email verification was bypassed; share the temporary password below.${deploymentPending ? ' Organization payment/verification remains pending.' : ''}`
       );
       await queryClient.invalidateQueries({ queryKey: ['super-admin', 'state-admin-invitations'] });
     },
@@ -371,7 +371,7 @@ export const ElectionsPage: React.FC = () => {
           <p className="text-sm font-semibold text-blue-700 dark:text-blue-300">Platform governance</p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">Elections & schedules</h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600 dark:text-slate-400">
-            Register official election dates, then invite an LGA-scoped State Administrator for an active state deployment.
+            Register official election dates, then provision the State Master Administrator for an active state deployment.
           </p>
         </header>
 
@@ -398,7 +398,7 @@ export const ElectionsPage: React.FC = () => {
           <section className="rounded-xl border border-emerald-400/60 bg-emerald-50 p-4 text-sm text-emerald-950 shadow-sm dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-100 sm:p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
-                <p className="font-bold text-emerald-800 dark:text-emerald-300">State Administrator Login Credentials (Email Verification Bypassed)</p>
+                <p className="font-bold text-emerald-800 dark:text-emerald-300">State Master Administrator Login Credentials (Email Verification Bypassed)</p>
                 <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-300">
                   Share these credentials with {provisionedAdmin.name}. They will be asked to choose a personal password on first sign-in.
                 </p>
@@ -406,7 +406,7 @@ export const ElectionsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  const text = `ElectWatch State Admin Login\nName: ${provisionedAdmin.name}\nEmail/Username: ${provisionedAdmin.email}\nTemporary Password: ${provisionedAdmin.temporary_password ?? ''}\nUser Code: ${provisionedAdmin.user_code}\nScope: ${provisionedAdmin.state_name} · ${provisionedAdmin.lga_name}\nSchedule: ${provisionedAdmin.election_schedule_title}`;
+                  const text = `ElectWatch State Master Admin Login\nName: ${provisionedAdmin.name}\nEmail/Username: ${provisionedAdmin.email}\nTemporary Password: ${provisionedAdmin.temporary_password ?? ''}\nUser Code: ${provisionedAdmin.user_code}\nScope: ${provisionedAdmin.state_name} (whole state)\nSchedule: ${provisionedAdmin.election_schedule_title}`;
                   void navigator.clipboard?.writeText(text).then(() => setCopiedCreds(true));
                 }}
                 className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-white/80 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-white dark:bg-emerald-900/50 dark:text-emerald-100"
@@ -426,7 +426,7 @@ export const ElectionsPage: React.FC = () => {
               </div>
               <div className="rounded-lg bg-white/70 p-2.5 dark:bg-slate-950/60">
                 <dt className="text-slate-500">Role &amp; Jurisdiction</dt>
-                <dd className="mt-0.5 font-semibold">{provisionedAdmin.state_name} · {provisionedAdmin.lga_name}</dd>
+                <dd className="mt-0.5 font-semibold">State Master Admin · {provisionedAdmin.state_name} (whole state)</dd>
               </div>
               <div className="rounded-lg bg-white/70 p-2.5 dark:bg-slate-950/60">
                 <dt className="text-slate-500">Election Schedule</dt>
@@ -511,8 +511,8 @@ export const ElectionsPage: React.FC = () => {
             <div className="mb-4 flex items-start gap-3">
               <span className="rounded-lg bg-emerald-50 p-2 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"><ShieldCheck size={20} aria-hidden="true" /></span>
               <div>
-                <h2 className="text-lg font-semibold text-slate-950 dark:text-white">Assign &amp; Provision State Administrator</h2>
-                <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Assign an LGA-scoped State Admin to an election schedule and organization deployment.</p>
+                <h2 className="text-lg font-semibold text-slate-950 dark:text-white">Provision State Master Administrator</h2>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Create the account that runs a whole state and registers its elections. It can then create LGA-scoped state admins of its own.</p>
               </div>
             </div>
 
@@ -604,11 +604,12 @@ export const ElectionsPage: React.FC = () => {
                 <p className="sm:col-span-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">This organization is still pending payment and verification. You can continue setting it up and invite its administrator; this does not mark the organization as verified or paid.</p>
               )}
               <label className={labelClass}>
-                Assigned LGA
+                Base LGA
                 <select className={fieldClass} value={inviteLgaId} onChange={(event) => setInviteLgaId(event.target.value)} required disabled={!invitationStateId || optionsQuery.isLoading}>
                   <option value="">Select LGA</option>
                   {lgas.map((lga) => <option key={lga.id} value={lga.id}>{lga.name}</option>)}
                 </select>
+                <span className="mt-1 block text-xs font-normal text-slate-500">Recorded for reference only — the master admin covers the whole state.</span>
               </label>
               <label className={labelClass}>
                 Administrator full name
@@ -657,7 +658,7 @@ export const ElectionsPage: React.FC = () => {
                   </label>
                   <p className="sm:col-span-2 flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2.5 text-xs leading-5 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
                     <KeyRound className="mt-0.5 shrink-0" size={15} aria-hidden="true" />
-                    Email verification is bypassed for now. The State Admin can sign in immediately using this email and temporary password, and will be prompted to change their password on first login.
+                    Email verification is bypassed for now. The State Master Admin can sign in immediately using this email and temporary password, and will be prompted to change their password on first login.
                   </p>
                 </>
               ) : (
@@ -692,7 +693,7 @@ export const ElectionsPage: React.FC = () => {
                   <Send size={17} aria-hidden="true" />
                 )}
                 {provisionMode === 'direct'
-                  ? (provisionMutation.isPending ? 'Creating State Admin…' : 'Create State Admin & assign schedule')
+                  ? (provisionMutation.isPending ? 'Creating State Master Admin…' : 'Create State Master Admin')
                   : (inviteMutation.isPending ? 'Sending invitation…' : 'Create and send invitation')}
               </button>
             </form>
@@ -759,7 +760,7 @@ export const ElectionsPage: React.FC = () => {
         <section className="rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <div className="flex flex-col gap-2 border-b border-slate-200 p-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <div>
-              <h2 className="text-lg font-semibold text-slate-950 dark:text-white">State Administrator invitations</h2>
+              <h2 className="text-lg font-semibold text-slate-950 dark:text-white">State Master Administrator invitations</h2>
               <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
                 {pendingCount} pending {pendingCount === 1 ? 'invitation' : 'invitations'}{selectedSchedule ? ` for ${selectedSchedule.title}` : ' across schedules'}.
               </p>

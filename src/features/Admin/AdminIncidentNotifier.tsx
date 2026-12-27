@@ -33,7 +33,7 @@ export const AdminIncidentNotifier: React.FC = () => {
   const inbox = useQuery({
     queryKey: ['admin', 'inbox', userId],
     queryFn: () => inboxAPI.list(),
-    refetchInterval: 60_000,
+    refetchInterval: 15_000,
     enabled: !isSuperAdmin && userId !== undefined,
     retry: false,
   });
